@@ -142,7 +142,25 @@
             <thead>
               <tr>
                 <th>Run</th><th>Algorithm</th><th>Accuracy</th><th>Precision</th><th>Recall</th>
-                <th>F1</th><th>ROC-AUC</th><th>DB fetch</th><th>Train</th><th>Trained at</th>
+                <th>F1</th><th>ROC-AUC</th><th>Threshold</th><th>DB fetch</th><th>Train</th>
+                <th>Reason</th><th>Trained at</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card">
+        <h2>5-fold cross-validation &amp; threshold tuning <span class="hint">(latest training batch)</span></h2>
+        <p class="hint">Each model is cross-validated on the training split only; the model with the
+          highest mean CV F1 becomes active. The decision threshold is the cut-off that maximises F1
+          on out-of-fold predictions, so the test set is never used to choose it.</p>
+        <div class="table-wrap">
+          <table id="cv-table">
+            <thead>
+              <tr>
+                <th>Algorithm</th><th>CV F1 (mean ± std)</th><th>F1 per fold</th><th>CV ROC-AUC</th>
+                <th>Threshold</th><th>Test F1 @ 0.5</th><th>Test F1 @ tuned</th>
               </tr>
             </thead>
             <tbody></tbody>
@@ -152,6 +170,33 @@
       <div class="card">
         <h2>Metric comparison</h2>
         <div id="metric-chart" class="chart"></div>
+      </div>
+      <div class="card" id="monitoring-card">
+        <div class="card-head">
+          <h2>Model monitoring <span class="hint">(table <code>model_monitoring</code>)</span></h2>
+          <div class="actions">
+            <button id="btn-check">Run health check</button>
+            <button id="btn-retrain" class="primary">Run scheduled job</button>
+          </div>
+        </div>
+        <div id="monitor-latest"></div>
+        <div class="grid-2">
+          <div>
+            <h3 class="sub-h">Data drift – PSI per feature</h3>
+            <div id="psi-chart" class="chart"></div>
+            <p class="hint">PSI &lt; 0.10 stable · 0.10–0.25 moderate shift · ≥ 0.25 significant shift (retrain)</p>
+          </div>
+          <div>
+            <h3 class="sub-h">Check history</h3>
+            <div class="table-wrap">
+              <table id="monitor-table">
+                <thead><tr><th>#</th><th>Time</th><th>Run</th><th>New</th><th>Max PSI</th>
+                  <th>Status</th><th>Action</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
   </main>

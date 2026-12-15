@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 700" font-family="Segoe UI, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 960" font-family="Segoe UI, Arial, sans-serif">
   <style>
     .hd{font-size:13.5px;font-weight:700;fill:#fff}
     .f{font-size:11.5px;fill:#1d2433}
@@ -7,7 +7,7 @@
     .rel{stroke:#5b6478;stroke-width:1.6;fill:none}
     .card{font-size:11px;fill:#3b4252;font-weight:700}
   </style>
-  <rect width="1100" height="700" fill="#fff"/>
+  <rect width="1100" height="960" fill="#fff"/>
   <text x="550" y="30" text-anchor="middle" font-size="18" font-weight="700" fill="#1d2433">Entity–Relationship Diagram – churn_db (PostgreSQL 16)</text>
 
   <!-- helper: table = header rect + body rect -->
@@ -80,17 +80,19 @@
 
   <!-- model_runs -->
   <g transform="translate(770,380)">
-    <rect width="290" height="130" rx="6" fill="#fff" stroke="#2e9e6b" stroke-width="1.5"/>
+    <rect width="290" height="168" rx="6" fill="#fff" stroke="#2e9e6b" stroke-width="1.5"/>
     <rect width="290" height="26" rx="6" fill="#2e9e6b"/><text x="10" y="18" class="hd">model_runs</text>
     <text x="10" y="45" class="f pk">🔑 run_id</text><text x="280" y="45" text-anchor="end" class="ty">SERIAL PK</text>
     <text x="10" y="64" class="f">algorithm, hyperparameters</text><text x="280" y="64" text-anchor="end" class="ty">VARCHAR, JSONB</text>
     <text x="10" y="83" class="f">accuracy, precision, recall, f1, auc</text>
     <text x="10" y="102" class="f">confusion_matrix, feature_importance</text><text x="280" y="102" text-anchor="end" class="ty">JSONB</text>
     <text x="10" y="121" class="f">is_active (partial UNIQUE), model_path</text>
+    <text x="10" y="140" class="f">cv_scores, metrics_at_default</text><text x="280" y="140" text-anchor="end" class="ty">JSONB</text>
+    <text x="10" y="159" class="f">decision_threshold, training_reason</text>
   </g>
 
   <!-- predictions -->
-  <g transform="translate(770,545)">
+  <g transform="translate(770,585)">
     <rect width="290" height="140" rx="6" fill="#fff" stroke="#2e9e6b" stroke-width="1.5"/>
     <rect width="290" height="26" rx="6" fill="#2e9e6b"/><text x="10" y="18" class="hd">predictions</text>
     <text x="10" y="45" class="f pk">🔑 prediction_id</text><text x="280" y="45" text-anchor="end" class="ty">BIGSERIAL PK</text>
@@ -101,6 +103,20 @@
     <text x="10" y="136" class="ty">UNIQUE (customer_id, run_id)</text>
   </g>
 
+  <!-- model_monitoring -->
+  <g transform="translate(770,760)">
+    <rect width="290" height="186" rx="6" fill="#fff" stroke="#d64545" stroke-width="1.5"/>
+    <rect width="290" height="26" rx="6" fill="#d64545"/><text x="10" y="18" class="hd">model_monitoring</text>
+    <text x="10" y="45" class="f pk">🔑 check_id</text><text x="280" y="45" text-anchor="end" class="ty">SERIAL PK</text>
+    <text x="10" y="64" class="f">run_id</text><text x="280" y="64" text-anchor="end" class="ty">FK → model_runs</text>
+    <text x="10" y="83" class="f">checked_at</text><text x="280" y="83" text-anchor="end" class="ty">TIMESTAMPTZ</text>
+    <text x="10" y="102" class="f">reference_rows, current_rows, new_labels</text>
+    <text x="10" y="121" class="f">psi (per feature), reasons</text><text x="280" y="121" text-anchor="end" class="ty">JSONB</text>
+    <text x="10" y="140" class="f">max_psi, current_f1, model_age_days</text>
+    <text x="10" y="159" class="f">status, action</text><text x="280" y="159" text-anchor="end" class="ty">CHECK enums</text>
+    <text x="10" y="178" class="f">new_run_id</text><text x="280" y="178" text-anchor="end" class="ty">FK → model_runs (NULL)</text>
+  </g>
+
   <!-- relationships -->
   <path class="rel" d="M420,135 H185 V250"/>      <text x="190" y="242" class="card">1</text><text x="408" y="130" class="card">1</text>
   <path class="rel" d="M550,210 V250"/>          <text x="556" y="244" class="card">1</text>
@@ -108,8 +124,9 @@
   <path class="rel" d="M30,335 H20 V530 H40"/>   <text x="22" y="525" class="card">1</text><text x="22" y="350" class="card">N</text>
   <path class="rel" d="M30,355 H12 V605 H40"/>
   <path class="rel" d="M550,480 V560"/>          <text x="556" y="552" class="card">1</text><text x="556" y="495" class="card">N</text>
-  <path class="rel" d="M915,510 V545"/>          <text x="921" y="540" class="card">N</text><text x="921" y="522" class="card">1</text>
-  <path class="rel" d="M680,100 H740 V640 H770" stroke-dasharray="5 4"/>
-  <text x="745" y="630" class="card">N</text>
+  <path class="rel" d="M915,548 V585"/>          <text x="921" y="580" class="card">N</text><text x="921" y="562" class="card">1</text>
+  <path class="rel" d="M1060,460 H1084 V820 H1060"/> <text x="1064" y="454" class="card">1</text><text x="1064" y="814" class="card">N</text>
+  <path class="rel" d="M680,100 H740 V680 H770" stroke-dasharray="5 4"/>
+  <text x="745" y="670" class="card">N</text>
   <text x="700" y="94" class="ty">1 customer → N predictions</text>
 </svg>

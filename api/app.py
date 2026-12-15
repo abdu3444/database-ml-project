@@ -10,6 +10,9 @@ Endpoints
   GET  /api/lookups                 contract / payment / internet values for forms
   POST /api/predict                 store a NEW customer, score it with the active
                                     model and save the prediction back to the DB
+  GET  /api/monitoring              health-check history of the models (model_monitoring)
+  POST /api/monitoring/check        run a health check now (drift, performance, age)
+  POST /api/retrain                 run the scheduled job now: check -> retrain if needed
 The static client (frontend/) is served from "/".
 
 Usage:
@@ -17,6 +20,7 @@ Usage:
 """
 import json
 import sys
+import threading
 import uuid
 from decimal import Decimal
 from pathlib import Path
@@ -28,6 +32,7 @@ from flask.json.provider import DefaultJSONProvider
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from common.db import ROOT, connection, fetch_all, fetch_one, read_df  # noqa: E402
 from ml.features import FEATURE_SQL, FEATURES, prepare_frame, risk_segment  # noqa: E402
+from ml import monitor, retrain  # noqa: E402
 
 FRONTEND = ROOT / "frontend"
 
@@ -46,7 +51,8 @@ _model_cache = {}
 
 
 def active_model():
-    run = fetch_one("SELECT run_id, algorithm, model_path FROM model_runs WHERE is_active")
+    run = fetch_one("SELECT run_id, algorithm, model_path, decision_threshold "
+                    "FROM model_runs WHERE is_active")
     if not run:
         return None, None
     if run["run_id"] not in _model_cache:
@@ -71,7 +77,7 @@ def static_files(path):
 def summary():
     row = fetch_one("""
         SELECT mr.run_id, mr.algorithm, mr.accuracy, mr.precision_score, mr.recall,
-               mr.f1_score, mr.roc_auc, mr.trained_at,
+               mr.f1_score, mr.roc_auc, mr.trained_at, mr.decision_threshold, mr.cv_scores,
                (SELECT count(*) FROM customers)                          AS total_customers,
                (SELECT count(*) FROM churn_labels WHERE churned)         AS actual_churned,
                count(p.*)                                                AS scored,
@@ -89,7 +95,8 @@ def model_runs():
     return jsonify(fetch_all("""
         SELECT run_id, algorithm, hyperparameters, train_size, test_size, accuracy,
                precision_score, recall, f1_score, roc_auc, confusion_matrix,
-               feature_importance, fetch_time_ms, train_time_ms, is_active, trained_at
+               feature_importance, fetch_time_ms, train_time_ms, is_active, trained_at,
+               cv_scores, decision_threshold, metrics_at_default, training_reason
         FROM model_runs ORDER BY run_id DESC"""))
 
 
@@ -219,16 +226,55 @@ def predict():
         df = read_df(conn, FEATURE_SQL + " WHERE customer_id = %s", (cid,))
         proba = float(model.predict_proba(prepare_frame(df)[FEATURES])[:, 1][0])
         seg = risk_segment(proba)
+        churn = proba >= float(run["decision_threshold"])   # tuned threshold, not 0.5
         cur.execute("""INSERT INTO predictions (customer_id, run_id, churn_probability,
                        predicted_churn, risk_segment, data_split)
                        VALUES (%s,%s,%s,%s,%s,'live') RETURNING prediction_id, predicted_at""",
-                    (cid, run["run_id"], round(proba, 4), proba >= 0.5, seg))
+                    (cid, run["run_id"], round(proba, 4), churn, seg))
         pid, at = cur.fetchone()
 
     return jsonify({"customer_id": cid, "prediction_id": pid, "run_id": run["run_id"],
                     "algorithm": run["algorithm"], "churn_probability": round(proba, 4),
-                    "predicted_churn": proba >= 0.5, "risk_segment": seg,
+                    "predicted_churn": churn, "risk_segment": seg,
+                    "threshold": float(run["decision_threshold"]),
                     "predicted_at": at.isoformat()}), 201
+
+
+@app.get("/api/monitoring")
+def monitoring():
+    return jsonify(fetch_all("""
+        SELECT m.check_id, m.run_id, mr.algorithm, m.checked_at, m.reference_rows,
+               m.current_rows, m.new_labels, m.psi, m.max_psi, m.current_f1,
+               m.model_age_days, m.status, m.reasons, m.action, m.new_run_id
+        FROM model_monitoring m JOIN model_runs mr ON mr.run_id = m.run_id
+        ORDER BY m.check_id DESC LIMIT 20"""))
+
+
+_job_lock = threading.Lock()   # one monitoring / retraining job at a time
+
+
+@app.post("/api/monitoring/check")
+def monitoring_check():
+    if not _job_lock.acquire(blocking=False):
+        return jsonify({"error": "a monitoring or retraining job is already running"}), 409
+    try:
+        return jsonify(monitor.check(log=lambda *_: None)), 201
+    finally:
+        _job_lock.release()
+
+
+@app.post("/api/retrain")
+def retrain_now():
+    """Same job the scheduler runs: retrains only if the health check says RETRAIN."""
+    if not _job_lock.acquire(blocking=False):
+        return jsonify({"error": "a monitoring or retraining job is already running"}), 409
+    try:
+        out = retrain.main(force=False, log=lambda *_: None)
+        return jsonify({"status": out["monitoring"]["status"], "retrained": out["retrained"],
+                        "action": out.get("action", "none"),
+                        "decision": out.get("decision")}), 201
+    finally:
+        _job_lock.release()
 
 
 @app.get("/api/benchmark")

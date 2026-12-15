@@ -117,7 +117,7 @@ async function loadDashboard() {
     ["Actual churn rate", pct(s.actual_churned / s.total_customers), `${s.actual_churned} churned`],
     ["High-risk customers", s.high_risk.toLocaleString(), "probability ≥ 60%"],
     ["Active model", s.algorithm, `run #${s.run_id}`],
-    ["F1-score", fmt(s.f1_score, 3), `recall ${pct(s.recall)}`],
+    ["F1-score", fmt(s.f1_score, 3), `recall ${pct(s.recall)} · threshold ${fmt(s.decision_threshold)}`],
     ["ROC-AUC", fmt(s.roc_auc, 3), `accuracy ${pct(s.accuracy)}`],
   ];
   $("#kpis").innerHTML = kpis.map(([l, v, n]) =>
@@ -142,7 +142,8 @@ async function loadDashboard() {
       <div class="cell bad">${fn}<small>false negative</small></div>
       <div class="cell good">${tp}<small>true positive</small></div>
     </div>
-    <p class="hint">Test set: ${active.test_size} customers · threshold 0.5</p>`;
+    <p class="hint">Test set: ${active.test_size} customers · decision threshold ${fmt(active.decision_threshold)}
+      (tuned with 5-fold cross-validation)</p>`;
 
   const imp = (active.feature_importance || []).slice(0, 10);
   barChart($("#importance-chart"), imp.map((f) => ({
@@ -289,6 +290,7 @@ $("#predict-form").addEventListener("submit", async (e) => {
         <dt>New customer ID</dt><dd><a href="#" id="open-new">${esc(r.customer_id)}</a></dd>
         <dt>prediction_id</dt><dd>${r.prediction_id}</dd>
         <dt>Model</dt><dd>${esc(r.algorithm)} (run #${r.run_id})</dd>
+        <dt>Decision threshold</dt><dd>${fmt(r.threshold)}</dd>
         <dt>Saved at</dt><dd>${new Date(r.predicted_at).toLocaleString()}</dd>
       </dl>
       <p class="hint">Rows written: customers, accounts, services, predictions.</p>`;
@@ -310,13 +312,32 @@ async function loadModels() {
       <td>#${r.run_id}${r.is_active ? " ★" : ""}</td><td>${esc(r.algorithm)}</td>
       <td class="num">${pct(r.accuracy)}</td><td class="num">${pct(r.precision_score)}</td>
       <td class="num">${pct(r.recall)}</td><td class="num">${fmt(r.f1_score, 3)}</td>
-      <td class="num">${fmt(r.roc_auc, 3)}</td><td class="num">${fmt(r.fetch_time_ms, 0)} ms</td>
+      <td class="num">${fmt(r.roc_auc, 3)}</td><td class="num">${fmt(r.decision_threshold)}</td>
+      <td class="num">${fmt(r.fetch_time_ms, 0)} ms</td>
       <td class="num">${fmt(r.train_time_ms, 0)} ms</td>
+      <td><span class="pill">${esc(r.training_reason)}</span></td>
       <td>${new Date(r.trained_at).toLocaleString()}</td>
     </tr>`).join("");
 
+  // latest training batch = runs that share the newest trained_at and have CV scores
+  const withCv = runs.filter((r) => r.cv_scores);
+  const newest = withCv.length ? withCv[0].trained_at : null;
+  const batch = withCv.filter((r) => r.trained_at === newest).reverse();
+  $("#cv-table tbody").innerHTML = batch.map((r) => {
+    const cv = r.cv_scores;
+    return `<tr class="${r.is_active ? "active-run" : ""}">
+      <td>${esc(r.algorithm)}${r.is_active ? " ★" : ""}</td>
+      <td class="num">${fmt(cv.f1.mean, 3)} ± ${fmt(cv.f1.std, 3)}</td>
+      <td class="folds">${cv.f1.per_fold.map((v) => fmt(v, 3)).join(" · ")}</td>
+      <td class="num">${fmt(cv.roc_auc.mean, 3)}</td>
+      <td class="num">${fmt(r.decision_threshold)}</td>
+      <td class="num">${fmt(r.metrics_at_default?.f1, 3)}</td>
+      <td class="num">${fmt(r.f1_score, 3)}</td></tr>`;
+  }).join("") || `<tr><td colspan="7" class="hint">Run <code>python ml/train.py</code> to fill this table.</td></tr>`;
+
   const latest = {};
   runs.forEach((r) => { if (!latest[r.algorithm]) latest[r.algorithm] = r; });
+  loadMonitoring();
   const algos = Object.values(latest);
   const palette = ["#2f5bea", "#2e9e6b", "#e09b2d", "#8a4fd6"];
   const metrics = [["Accuracy", "accuracy"], ["Precision", "precision_score"], ["Recall", "recall"],
@@ -325,6 +346,68 @@ async function loadModels() {
     metrics.map(([label, key]) => ({ label, values: algos.map((a) => Number(a[key])) })),
     algos.map((a, i) => ({ name: a.algorithm, color: palette[i % palette.length] })));
 }
+
+// ---------------------------------------------------------------- monitoring
+const psiColor = (v) => (v >= 0.25 ? "#d64545" : v >= 0.1 ? "#e09b2d" : "#2e9e6b");
+
+async function loadMonitoring() {
+  const checks = await api("/monitoring");
+  const last = checks[0];
+  if (!last) {
+    $("#monitor-latest").innerHTML = `<p class="hint">No health check yet – press <b>Run health check</b>
+      or run <code>python ml/monitor.py</code>.</p>`;
+    $("#psi-chart").innerHTML = "";
+  } else {
+    $("#monitor-latest").innerHTML = `
+      <div class="monitor-summary">
+        <span class="status ${last.status}">${last.status}</span>
+        <div><b>Run #${last.run_id} ${esc(last.algorithm)}</b> · check #${last.check_id} ·
+          ${new Date(last.checked_at).toLocaleString()}<br>
+          <span class="hint">trained on ${last.reference_rows.toLocaleString()} customers ·
+          ${last.current_rows} new since training · ${last.new_labels} new outcomes ·
+          F1 on new customers ${last.current_f1 == null ? "–" : fmt(last.current_f1, 3)} ·
+          model age ${fmt(last.model_age_days, 1)} days</span></div>
+        <ul>${last.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>
+      </div>`;
+    const psi = Object.entries(last.psi || {});
+    if (psi.length) {
+      barChart($("#psi-chart"), psi.map(([k, v]) => ({
+        label: k.replace(/_/g, " "), value: v, color: psiColor(v), text: fmt(v, 3),
+      })), { labelW: 140, max: Math.max(0.3, ...psi.map(([, v]) => v)) });
+    } else {
+      $("#psi-chart").innerHTML = `<p class="hint">Not enough new customers for a drift test.</p>`;
+    }
+  }
+  $("#monitor-table tbody").innerHTML = checks.map((c) => `
+    <tr><td>#${c.check_id}</td><td>${new Date(c.checked_at).toLocaleString()}</td>
+      <td>#${c.run_id}</td><td class="num">${c.current_rows}</td>
+      <td class="num">${c.max_psi == null ? "–" : fmt(c.max_psi, 3)}</td>
+      <td><span class="status ${c.status}">${c.status}</span></td>
+      <td>${c.action === "retrained" ? `retrained → #${c.new_run_id}` :
+            c.action === "kept_champion" ? "kept champion" : "–"}</td></tr>`).join("");
+}
+
+async function runJob(btn, path, done) {
+  document.querySelectorAll("#monitoring-card .actions button").forEach((b) => (b.disabled = true));
+  const label = btn.textContent;
+  btn.textContent = "Running…";
+  try {
+    const r = await api(path, { method: "POST" });
+    toast(done(r));
+    await Promise.all([loadModels(), loadDashboard()]);
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    btn.textContent = label;
+    document.querySelectorAll("#monitoring-card .actions button").forEach((b) => (b.disabled = false));
+  }
+}
+$("#btn-check").addEventListener("click", (e) =>
+  runJob(e.target, "/monitoring/check", (r) => `Health check: ${r.status}`));
+$("#btn-retrain").addEventListener("click", (e) =>
+  runJob(e.target, "/retrain", (r) => (!r.retrained ? `Status ${r.status} – no retraining needed`
+    : r.action === "retrained" ? `Retrained – new active model run #${r.decision.challenger_run_id}`
+    : "Retrained – champion kept (challenger was not better)")));
 
 // ---------------------------------------------------------------- init
 (async function init() {

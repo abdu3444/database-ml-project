@@ -84,8 +84,18 @@ CREATE TABLE IF NOT EXISTS model_runs (
     train_time_ms   NUMERIC(10,2),
     is_active       BOOLEAN      NOT NULL DEFAULT FALSE,  -- model used by the API
     model_path      TEXT,
-    trained_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
+    trained_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    cv_scores          JSONB,                    -- 5-fold CV: mean/std per metric
+    decision_threshold NUMERIC(4,3) NOT NULL DEFAULT 0.5,  -- tuned on out-of-fold data
+    metrics_at_default JSONB,                    -- test metrics at threshold 0.5
+    training_reason    VARCHAR(30) NOT NULL DEFAULT 'initial'
 );
+
+-- Columns added after the first release: keep older databases upgradeable
+ALTER TABLE model_runs ADD COLUMN IF NOT EXISTS cv_scores JSONB;
+ALTER TABLE model_runs ADD COLUMN IF NOT EXISTS decision_threshold NUMERIC(4,3) NOT NULL DEFAULT 0.5;
+ALTER TABLE model_runs ADD COLUMN IF NOT EXISTS metrics_at_default JSONB;
+ALTER TABLE model_runs ADD COLUMN IF NOT EXISTS training_reason VARCHAR(30) NOT NULL DEFAULT 'initial';
 
 -- Only one active model at a time
 CREATE UNIQUE INDEX IF NOT EXISTS ux_model_runs_one_active
@@ -104,7 +114,28 @@ CREATE TABLE IF NOT EXISTS predictions (
     UNIQUE (customer_id, run_id)
 );
 
+-- Model monitoring log: one row per health check of the active model.
+-- Written by ml/monitor.py (and ml/retrain.py, which acts on the result).
+CREATE TABLE IF NOT EXISTS model_monitoring (
+    check_id          SERIAL PRIMARY KEY,
+    run_id            INTEGER     NOT NULL REFERENCES model_runs(run_id) ON DELETE CASCADE,
+    checked_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    reference_rows    INTEGER     NOT NULL,     -- customers the model was trained on
+    current_rows      INTEGER     NOT NULL,     -- customers added after training
+    new_labels        INTEGER     NOT NULL,     -- outcomes observed after training
+    psi               JSONB       NOT NULL,     -- Population Stability Index per feature
+    max_psi           NUMERIC(6,4),
+    current_f1        NUMERIC(6,4),             -- F1 on newly labelled customers
+    model_age_days    NUMERIC(6,1) NOT NULL,
+    status            VARCHAR(10) NOT NULL CHECK (status IN ('OK','WARNING','RETRAIN')),
+    reasons           JSONB       NOT NULL DEFAULT '[]'::jsonb,
+    action            VARCHAR(20) NOT NULL DEFAULT 'none'
+                      CHECK (action IN ('none','retrained','kept_champion')),
+    new_run_id        INTEGER     REFERENCES model_runs(run_id) ON DELETE SET NULL
+);
+
 -- ---------- Indexes -----------------------------------------------------
+CREATE INDEX IF NOT EXISTS ix_monitoring_run ON model_monitoring (run_id, checked_at DESC);
 CREATE INDEX IF NOT EXISTS ix_accounts_contract   ON accounts (contract_type_id);
 CREATE INDEX IF NOT EXISTS ix_accounts_payment    ON accounts (payment_method_id);
 CREATE INDEX IF NOT EXISTS ix_services_internet   ON services (internet_service_id);

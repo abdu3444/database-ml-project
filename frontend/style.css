@@ -140,3 +140,19 @@ dl.kv dd { margin: 0; }
 }
 .toast.show { transform: translateX(-50%) translateY(0); }
 .toast.error { background: var(--high); }
+
+/* ---------- model monitoring ---------- */
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.card-head h2 { margin: 0; }
+.actions { display: flex; gap: 8px; }
+.actions button { border: 1px solid var(--border); background: #fff; padding: 7px 14px; border-radius: 8px; font-weight: 600; }
+.actions .primary { width: auto; border: 0; background: var(--accent); }
+.actions button:disabled { opacity: .5; cursor: progress; }
+.sub-h { font-size: 13px; margin: 14px 0 8px; }
+.status { padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #fff; }
+.status.OK { background: var(--low); }
+.status.WARNING { background: var(--medium); }
+.status.RETRAIN { background: var(--high); }
+.monitor-summary { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; padding: 10px 14px; background: #f7f9fc; border: 1px solid var(--border); border-radius: 8px; }
+.monitor-summary ul { margin: 0; padding-left: 18px; }
+.folds { font-size: 11px; color: var(--muted); }

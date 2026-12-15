@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 700" font-family="Segoe UI, Arial, sans-serif">
+  <style>
+    .hd{font-size:13.5px;font-weight:700;fill:#fff}
+    .f{font-size:11.5px;fill:#1d2433}
+    .ty{font-size:10.5px;fill:#6b7385}
+    .pk{font-weight:700}
+    .rel{stroke:#5b6478;stroke-width:1.6;fill:none}
+    .card{font-size:11px;fill:#3b4252;font-weight:700}
+  </style>
+  <rect width="1100" height="700" fill="#fff"/>
+  <text x="550" y="30" text-anchor="middle" font-size="18" font-weight="700" fill="#1d2433">Entity–Relationship Diagram – churn_db (PostgreSQL 16)</text>
+
+  <!-- helper: table = header rect + body rect -->
+  <!-- customers -->
+  <g transform="translate(420,60)">
+    <rect width="260" height="150" rx="6" fill="#fff" stroke="#336791" stroke-width="1.5"/>
+    <rect width="260" height="26" rx="6" fill="#336791"/><text x="10" y="18" class="hd">customers</text>
+    <text x="10" y="45" class="f pk">🔑 customer_id</text><text x="250" y="45" text-anchor="end" class="ty">VARCHAR(20) PK</text>
+    <text x="10" y="65" class="f">gender</text><text x="250" y="65" text-anchor="end" class="ty">VARCHAR(10) CHECK</text>
+    <text x="10" y="85" class="f">senior_citizen</text><text x="250" y="85" text-anchor="end" class="ty">BOOLEAN</text>
+    <text x="10" y="105" class="f">partner</text><text x="250" y="105" text-anchor="end" class="ty">BOOLEAN</text>
+    <text x="10" y="125" class="f">dependents</text><text x="250" y="125" text-anchor="end" class="ty">BOOLEAN</text>
+    <text x="10" y="143" class="f">created_at</text><text x="250" y="143" text-anchor="end" class="ty">TIMESTAMPTZ</text>
+  </g>
+
+  <!-- accounts -->
+  <g transform="translate(40,250)">
+    <rect width="290" height="170" rx="6" fill="#fff" stroke="#336791" stroke-width="1.5"/>
+    <rect width="290" height="26" rx="6" fill="#336791"/><text x="10" y="18" class="hd">accounts (1:1)</text>
+    <text x="10" y="45" class="f pk">🔑 customer_id</text><text x="280" y="45" text-anchor="end" class="ty">PK, FK → customers</text>
+    <text x="10" y="65" class="f">tenure_months</text><text x="280" y="65" text-anchor="end" class="ty">SMALLINT ≥ 0</text>
+    <text x="10" y="85" class="f">contract_type_id</text><text x="280" y="85" text-anchor="end" class="ty">FK → contract_types</text>
+    <text x="10" y="105" class="f">payment_method_id</text><text x="280" y="105" text-anchor="end" class="ty">FK → payment_methods</text>
+    <text x="10" y="125" class="f">paperless_billing</text><text x="280" y="125" text-anchor="end" class="ty">BOOLEAN</text>
+    <text x="10" y="145" class="f">monthly_charges</text><text x="280" y="145" text-anchor="end" class="ty">NUMERIC(8,2)</text>
+    <text x="10" y="163" class="f">total_charges</text><text x="280" y="163" text-anchor="end" class="ty">NUMERIC(10,2) NULL</text>
+  </g>
+
+  <!-- services -->
+  <g transform="translate(405,250)">
+    <rect width="290" height="230" rx="6" fill="#fff" stroke="#336791" stroke-width="1.5"/>
+    <rect width="290" height="26" rx="6" fill="#336791"/><text x="10" y="18" class="hd">services (1:1)</text>
+    <text x="10" y="45" class="f pk">🔑 customer_id</text><text x="280" y="45" text-anchor="end" class="ty">PK, FK → customers</text>
+    <text x="10" y="65" class="f">phone_service</text><text x="280" y="65" text-anchor="end" class="ty">BOOLEAN</text>
+    <text x="10" y="85" class="f">multiple_lines</text><text x="280" y="85" text-anchor="end" class="ty">BOOLEAN NULL</text>
+    <text x="10" y="105" class="f">internet_service_id</text><text x="280" y="105" text-anchor="end" class="ty">FK → internet_service_types</text>
+    <text x="10" y="125" class="f">online_security</text><text x="280" y="125" text-anchor="end" class="ty">BOOLEAN NULL</text>
+    <text x="10" y="145" class="f">online_backup</text><text x="280" y="145" text-anchor="end" class="ty">BOOLEAN NULL</text>
+    <text x="10" y="165" class="f">device_protection</text><text x="280" y="165" text-anchor="end" class="ty">BOOLEAN NULL</text>
+    <text x="10" y="185" class="f">tech_support</text><text x="280" y="185" text-anchor="end" class="ty">BOOLEAN NULL</text>
+    <text x="10" y="205" class="f">streaming_tv / _movies</text><text x="280" y="205" text-anchor="end" class="ty">BOOLEAN NULL</text>
+    <text x="10" y="223" class="ty">NULL = service not available</text>
+  </g>
+
+  <!-- churn_labels -->
+  <g transform="translate(770,250)">
+    <rect width="290" height="90" rx="6" fill="#fff" stroke="#336791" stroke-width="1.5"/>
+    <rect width="290" height="26" rx="6" fill="#336791"/><text x="10" y="18" class="hd">churn_labels (1:0..1)</text>
+    <text x="10" y="45" class="f pk">🔑 customer_id</text><text x="280" y="45" text-anchor="end" class="ty">PK, FK → customers</text>
+    <text x="10" y="65" class="f">churned</text><text x="280" y="65" text-anchor="end" class="ty">BOOLEAN (target)</text>
+    <text x="10" y="83" class="f">observed_at</text><text x="280" y="83" text-anchor="end" class="ty">TIMESTAMPTZ</text>
+  </g>
+
+  <!-- lookups -->
+  <g transform="translate(40,500)">
+    <rect width="290" height="58" rx="6" fill="#fff" stroke="#6b7385" stroke-width="1.5"/>
+    <rect width="290" height="24" rx="6" fill="#6b7385"/><text x="10" y="17" class="hd">contract_types</text>
+    <text x="10" y="44" class="f">🔑 contract_type_id SMALLSERIAL · name UNIQUE</text>
+  </g>
+  <g transform="translate(40,575)">
+    <rect width="290" height="58" rx="6" fill="#fff" stroke="#6b7385" stroke-width="1.5"/>
+    <rect width="290" height="24" rx="6" fill="#6b7385"/><text x="10" y="17" class="hd">payment_methods</text>
+    <text x="10" y="44" class="f">🔑 payment_method_id · name · is_automatic</text>
+  </g>
+  <g transform="translate(405,560)">
+    <rect width="290" height="58" rx="6" fill="#fff" stroke="#6b7385" stroke-width="1.5"/>
+    <rect width="290" height="24" rx="6" fill="#6b7385"/><text x="10" y="17" class="hd">internet_service_types</text>
+    <text x="10" y="44" class="f">🔑 internet_service_id · name UNIQUE</text>
+  </g>
+
+  <!-- model_runs -->
+  <g transform="translate(770,380)">
+    <rect width="290" height="130" rx="6" fill="#fff" stroke="#2e9e6b" stroke-width="1.5"/>
+    <rect width="290" height="26" rx="6" fill="#2e9e6b"/><text x="10" y="18" class="hd">model_runs</text>
+    <text x="10" y="45" class="f pk">🔑 run_id</text><text x="280" y="45" text-anchor="end" class="ty">SERIAL PK</text>
+    <text x="10" y="64" class="f">algorithm, hyperparameters</text><text x="280" y="64" text-anchor="end" class="ty">VARCHAR, JSONB</text>
+    <text x="10" y="83" class="f">accuracy, precision, recall, f1, auc</text>
+    <text x="10" y="102" class="f">confusion_matrix, feature_importance</text><text x="280" y="102" text-anchor="end" class="ty">JSONB</text>
+    <text x="10" y="121" class="f">is_active (partial UNIQUE), model_path</text>
+  </g>
+
+  <!-- predictions -->
+  <g transform="translate(770,545)">
+    <rect width="290" height="140" rx="6" fill="#fff" stroke="#2e9e6b" stroke-width="1.5"/>
+    <rect width="290" height="26" rx="6" fill="#2e9e6b"/><text x="10" y="18" class="hd">predictions</text>
+    <text x="10" y="45" class="f pk">🔑 prediction_id</text><text x="280" y="45" text-anchor="end" class="ty">BIGSERIAL PK</text>
+    <text x="10" y="64" class="f">customer_id</text><text x="280" y="64" text-anchor="end" class="ty">FK → customers</text>
+    <text x="10" y="83" class="f">run_id</text><text x="280" y="83" text-anchor="end" class="ty">FK → model_runs</text>
+    <text x="10" y="102" class="f">churn_probability, predicted_churn</text><text x="280" y="102" text-anchor="end" class="ty">NUMERIC, BOOL</text>
+    <text x="10" y="121" class="f">risk_segment, data_split</text><text x="280" y="121" text-anchor="end" class="ty">CHECK enums</text>
+    <text x="10" y="136" class="ty">UNIQUE (customer_id, run_id)</text>
+  </g>
+
+  <!-- relationships -->
+  <path class="rel" d="M420,135 H185 V250"/>      <text x="190" y="242" class="card">1</text><text x="408" y="130" class="card">1</text>
+  <path class="rel" d="M550,210 V250"/>          <text x="556" y="244" class="card">1</text>
+  <path class="rel" d="M680,135 H915 V250"/>     <text x="921" y="244" class="card">0..1</text>
+  <path class="rel" d="M30,335 H20 V530 H40"/>   <text x="22" y="525" class="card">1</text><text x="22" y="350" class="card">N</text>
+  <path class="rel" d="M30,355 H12 V605 H40"/>
+  <path class="rel" d="M550,480 V560"/>          <text x="556" y="552" class="card">1</text><text x="556" y="495" class="card">N</text>
+  <path class="rel" d="M915,510 V545"/>          <text x="921" y="540" class="card">N</text><text x="921" y="522" class="card">1</text>
+  <path class="rel" d="M680,100 H740 V640 H770" stroke-dasharray="5 4"/>
+  <text x="745" y="630" class="card">N</text>
+  <text x="700" y="94" class="ty">1 customer → N predictions</text>
+</svg>

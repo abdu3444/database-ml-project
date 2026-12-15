@@ -1,0 +1,22 @@
+{
+  "feature_extraction_ms": {
+    "relational": 25.118,
+    "document": 36.131
+  },
+  "filtered_aggregate_ms": {
+    "relational": 1.609,
+    "document": 3.041
+  },
+  "pk_lookup_ms": {
+    "relational": 0.754,
+    "document": 0.107
+  },
+  "storage_size": {
+    "relational": "3312 kB",
+    "document": "10056 kB"
+  },
+  "model_f1_random_forest": {
+    "relational": 0.6404,
+    "document": 0.6404
+  }
+}

@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Churn Risk Dashboard · PostgreSQL + ML</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">◆</span>
+      <div>
+        <h1>Customer Churn Risk</h1>
+        <p class="sub">PostgreSQL ⇄ Machine Learning integration</p>
+      </div>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-view="dashboard">Dashboard</button>
+      <button class="tab" data-view="customers">Customers</button>
+      <button class="tab" data-view="predict">New prediction</button>
+      <button class="tab" data-view="models">Models</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- ============ DASHBOARD ============ -->
+    <section id="view-dashboard" class="view active">
+      <div class="kpis" id="kpis"></div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h2>Risk segments <span class="hint">(written back to <code>predictions</code>)</span></h2>
+          <div id="segment-chart" class="chart"></div>
+        </div>
+        <div class="card">
+          <h2>Active model – confusion matrix <span class="hint">(test set)</span></h2>
+          <div id="confusion"></div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h2>Top features</h2>
+          <div id="importance-chart" class="chart"></div>
+        </div>
+        <div class="card">
+          <h2>Relational vs JSONB document <span class="hint">(median ms)</span></h2>
+          <div id="benchmark"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ CUSTOMERS ============ -->
+    <section id="view-customers" class="view">
+      <div class="card">
+        <div class="toolbar">
+          <input id="f-search" type="search" placeholder="Search customer ID…">
+          <select id="f-segment">
+            <option value="">All segments</option>
+            <option>High</option><option>Medium</option><option>Low</option>
+          </select>
+          <select id="f-contract"><option value="">All contracts</option></select>
+          <span id="result-count" class="hint"></span>
+        </div>
+        <div class="table-wrap">
+          <table id="pred-table">
+            <thead>
+              <tr>
+                <th>Customer</th><th>Churn probability</th><th>Segment</th>
+                <th>Contract</th><th>Tenure</th><th>Monthly</th><th>Internet</th>
+                <th>Actual</th><th>Split</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="pager">
+          <button id="prev">‹ Prev</button>
+          <span id="page-info"></span>
+          <button id="next">Next ›</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ PREDICT ============ -->
+    <section id="view-predict" class="view">
+      <div class="grid-2">
+        <form id="predict-form" class="card">
+          <h2>Score a new customer</h2>
+          <p class="hint">The customer is inserted into PostgreSQL, read back through
+            <code>v_customer_features</code>, scored by the active model, and the result is
+            stored in <code>predictions</code>.</p>
+
+          <fieldset>
+            <legend>Demographics</legend>
+            <label>Gender <select name="gender"><option>Female</option><option>Male</option></select></label>
+            <label class="chk"><input type="checkbox" name="senior_citizen"> Senior citizen</label>
+            <label class="chk"><input type="checkbox" name="partner"> Partner</label>
+            <label class="chk"><input type="checkbox" name="dependents"> Dependents</label>
+          </fieldset>
+
+          <fieldset>
+            <legend>Account</legend>
+            <label>Tenure (months) <input type="number" name="tenure_months" min="0" max="100" value="3" required></label>
+            <label>Contract <select name="contract_type" id="p-contract"></select></label>
+            <label>Payment method <select name="payment_method" id="p-payment"></select></label>
+            <label>Monthly charges ($) <input type="number" step="0.01" min="0" name="monthly_charges" value="85" required></label>
+            <label>Total charges ($) <input type="number" step="0.01" min="0" name="total_charges" placeholder="auto = monthly × tenure"></label>
+            <label class="chk"><input type="checkbox" name="paperless_billing" checked> Paperless billing</label>
+          </fieldset>
+
+          <fieldset>
+            <legend>Services</legend>
+            <label class="chk"><input type="checkbox" name="phone_service" checked> Phone service</label>
+            <label class="chk"><input type="checkbox" name="multiple_lines"> Multiple lines</label>
+            <label>Internet <select name="internet_service" id="p-internet"></select></label>
+            <label class="chk"><input type="checkbox" name="online_security"> Online security</label>
+            <label class="chk"><input type="checkbox" name="online_backup"> Online backup</label>
+            <label class="chk"><input type="checkbox" name="device_protection"> Device protection</label>
+            <label class="chk"><input type="checkbox" name="tech_support"> Tech support</label>
+            <label class="chk"><input type="checkbox" name="streaming_tv"> Streaming TV</label>
+            <label class="chk"><input type="checkbox" name="streaming_movies"> Streaming movies</label>
+          </fieldset>
+
+          <button type="submit" class="primary">Predict &amp; save to database</button>
+        </form>
+
+        <div class="card" id="predict-result">
+          <h2>Result</h2>
+          <p class="hint">Submit the form to see the stored prediction.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ MODELS ============ -->
+    <section id="view-models" class="view">
+      <div class="card">
+        <h2>Training runs <span class="hint">(table <code>model_runs</code>)</span></h2>
+        <div class="table-wrap">
+          <table id="runs-table">
+            <thead>
+              <tr>
+                <th>Run</th><th>Algorithm</th><th>Accuracy</th><th>Precision</th><th>Recall</th>
+                <th>F1</th><th>ROC-AUC</th><th>DB fetch</th><th>Train</th><th>Trained at</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Metric comparison</h2>
+        <div id="metric-chart" class="chart"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- customer detail drawer -->
+  <aside id="drawer" class="drawer" aria-hidden="true">
+    <button class="close" id="drawer-close" aria-label="Close">×</button>
+    <div id="drawer-body"></div>
+  </aside>
+  <div id="toast" class="toast"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

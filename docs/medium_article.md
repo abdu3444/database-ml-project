@@ -118,6 +118,10 @@ Model quality was identical. The structure affects processing time and storage o
 training reads, the normalised design was faster and three times smaller. Documents were better
 for reading a single entity by its key.
 
+## Step 6 — Cache the dashboard inside the database
+
+The dashboard's summary queries join six tables and aggregate every prediction, yet their results change only when the data does. So I stored them as two materialized views, a cache that lives inside PostgreSQL. Statement-level triggers on the source tables mark the cache as stale, and the API calls a small refresh function before reading, which rebuilds the views only when they are stale. Reading the dashboard dropped from 16.9 ms to 0.24 ms (about 70 times faster), and it never shows old numbers, because the cache is invalidated in the same transaction as the write that changes the data. No Redis server needed.
+
 ## Takeaways
 
 - Keep the features in a view, so training and serving use the same definition.
@@ -127,5 +131,6 @@ for reading a single entity by its key.
   parameter instead of a constant.
 - Log model health in the database too, so drift checks and retraining decisions become queryable
   history.
+- A materialized view refreshed by triggers is a cache with built-in invalidation.
 
 Code, diagrams and setup instructions: **GitHub → https://github.com/abdu3444/database-ml-project**

@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>230408029_Abdurrahman_Gözen – Database and Machine Learning Integration</title>
+<style>
+  @page { size: A4; margin: 22mm 20mm 20mm 20mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Times New Roman", Times, serif; font-size: 11.5pt; line-height: 1.5; color: #111; margin: 0; text-align: justify; }
+  h1, h2, h3, h4 { font-family: "Segoe UI", Arial, sans-serif; color: #17365d; text-align: left; line-height: 1.25; }
+  h2 { font-size: 16pt; margin: 0 0 10px; padding-bottom: 4px; border-bottom: 2px solid #17365d; page-break-after: avoid; }
+  h3 { font-size: 12.5pt; margin: 18px 0 6px; page-break-after: avoid; }
+  h4 { font-size: 11pt; margin: 12px 0 4px; page-break-after: avoid; }
+  p { margin: 0 0 8px; }
+  .chapter { page-break-before: always; }
+  code, pre { font-family: Consolas, "Courier New", monospace; font-size: 8.8pt; }
+  code { background: #f1f3f6; padding: 0 3px; border-radius: 2px; }
+  pre { background: #f6f8fa; border: 1px solid #dde2ea; border-left: 3px solid #17365d; padding: 8px 10px; white-space: pre-wrap; line-height: 1.35; text-align: left; page-break-inside: avoid; margin: 6px 0 10px; }
+  table { border-collapse: collapse; width: 100%; margin: 6px 0 12px; font-size: 9.8pt; text-align: left; page-break-inside: avoid; }
+  th, td { border: 1px solid #b9c2d0; padding: 4px 7px; vertical-align: top; }
+  th { background: #e8edf4; font-family: "Segoe UI", Arial, sans-serif; font-weight: 600; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.best td { background: #eef6ef; font-weight: bold; }
+  figure { margin: 10px 0 14px; text-align: center; page-break-inside: avoid; }
+  figure img { max-width: 100%; border: 1px solid #d5dbe5; }
+  figcaption { font-size: 9.5pt; color: #333; margin-top: 4px; font-style: italic; text-align: center; }
+  .caption { font-size: 9.5pt; font-style: italic; text-align: center; margin-top: -6px; margin-bottom: 12px; }
+  ul, ol { margin: 0 0 8px; padding-left: 22px; }
+  li { margin-bottom: 3px; }
+  .box { border: 1px solid #b9c2d0; background: #f7f9fc; padding: 8px 12px; margin: 8px 0 12px; page-break-inside: avoid; }
+
+  /* cover */
+  .cover { height: 250mm; display: flex; flex-direction: column; align-items: center; text-align: center; font-family: "Segoe UI", Arial, sans-serif; }
+  .cover .uni { margin-top: 18mm; font-size: 17pt; font-weight: 600; color: #17365d; letter-spacing: .5px; }
+  .cover .dept { font-size: 12pt; color: #333; margin-top: 4px; }
+  .cover .course { margin-top: 34mm; font-size: 13pt; color: #333; text-transform: uppercase; letter-spacing: 1px; }
+  .cover .title { margin-top: 10mm; font-size: 24pt; font-weight: 700; color: #17365d; line-height: 1.25; max-width: 150mm; }
+  .cover .subtitle { margin-top: 6mm; font-size: 13pt; color: #444; max-width: 140mm; }
+  .cover .rule { width: 60mm; height: 3px; background: #17365d; margin: 14mm auto; }
+  .cover table.who { width: auto; margin: 0 auto; font-size: 12pt; border: 0; }
+  .cover table.who td { border: 0; padding: 4px 10px; text-align: left; }
+  .cover table.who td:first-child { color: #555; text-align: right; }
+  .cover .date { margin-top: auto; font-size: 11pt; color: #444; }
+
+  .abstract p { font-size: 11pt; }
+  .keywords { margin-top: 10px; font-size: 10.5pt; }
+  .toc { font-family: "Segoe UI", Arial, sans-serif; font-size: 10.5pt; }
+  .toc div { padding: 3px 0; border-bottom: 1px dotted #c3cad6; }
+  .toc .l2 { padding-left: 20px; color: #333; font-size: 10pt; }
+  .refs p { padding-left: 34px; text-indent: -34px; font-size: 10.3pt; text-align: left; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+</style>
+</head>
+<body>
+
+<!-- ======================= COVER ======================= -->
+<section class="cover">
+  <div class="uni">BİRUNİ UNIVERSITY</div>
+  <div class="dept">Faculty of Engineering and Natural Sciences</div>
+  <div class="course">Advanced Database Systems – Term Project</div>
+  <div class="title">Database and Machine Learning Integration:<br>Customer Churn Risk Classification with PostgreSQL</div>
+  <div class="subtitle">A two-way data pipeline between a normalised relational database and a scikit-learn classifier, with a web dashboard</div>
+  <div class="rule"></div>
+  <table class="who">
+    <tr><td>Student</td><td><b>Abdurrahman Gözen</b></td></tr>
+    <tr><td>Student Number</td><td><b>230408029</b></td></tr>
+    <tr><td>Database System</td><td>PostgreSQL 16</td></tr>
+    <tr><td>Scenario</td><td>Classification (customer risk segmentation)</td></tr>
+  </table>
+  <div class="date">December 2026</div>
+</section>
+
+<!-- ======================= ABSTRACT ======================= -->
+<section class="chapter abstract">
+  <h2>Abstract</h2>
+  <p><b>Objective.</b> This project shows that a database can do more than store data: it can
+  also be an active part of an analytics and decision-support system. A customer churn classifier
+  is fully integrated with a relational database. Training data is read from the database, and the
+  model's results are written back to it, so data flows in both directions.</p>
+  <p><b>Database system.</b> <i>PostgreSQL 16</i> was chosen as the data platform. The public
+  <i>Telco Customer Churn</i> dataset (7,043 customers, 21 attributes, Kaggle/IBM) was imported once
+  into a normalised (3NF) schema of seven tables. The schema enforces data quality with
+  foreign keys, <code>CHECK</code> constraints and indexes. A SQL view
+  (<code>v_customer_features</code>) is the single source of model input. Two further tables,
+  <code>model_runs</code> and <code>predictions</code>, store the model metrics and per-customer
+  churn probabilities.</p>
+  <p><b>Mechanism examined.</b> The pipeline works in four steps. The training job queries the view
+  with SQL (no CSV export). It then cleans and normalises the data (imputation, standard scaling,
+  one-hot encoding), trains three algorithms (Logistic Regression, Random Forest and k-Nearest
+  Neighbours) on a stratified 80/20 split, and writes the metrics and 7,043 predictions back to
+  PostgreSQL in one transaction. A Flask REST API and a dashboard built only with HTML, CSS and
+  JavaScript display these results. The API can also score a <i>new</i> customer online: it inserts
+  the customer into the database, reads the row back through the same view, and stores the new
+  prediction. In addition, the relational structure was benchmarked against a JSONB document
+  structure holding the same data.</p>
+  <p><b>Key findings.</b> Random Forest gave the best F1-score (<b>0.629</b>). On the 1,409-customer
+  test set it reached recall 0.781, precision 0.526, accuracy 0.755 and ROC-AUC 0.841. It detected
+  292 of the 374 churners. The risk segments written back to the database separate customers
+  clearly: 56.2 % of "High"-risk test customers actually churned, compared with 5.6 % of "Low"-risk
+  ones. Contract type and tenure were the strongest predictors. The relational structure extracted
+  the full feature set about 30 % faster than the JSONB document structure (25.1 ms vs 36.1 ms) and
+  used about one third of the storage (3.3 MB vs 10.1 MB). The model was identical with either
+  source (F1 = 0.640 in both cases). The data structure therefore affects processing cost, not
+  model quality.</p>
+  <p class="keywords"><b>Keywords:</b> PostgreSQL, relational database, normalisation, machine learning
+  integration, customer churn, Random Forest, classification, REST API, JSONB.</p>
+</section>
+
+<!-- ======================= TOC ======================= -->
+<section class="chapter toc">
+  <h2>Table of Contents</h2>
+  <div>Abstract</div>
+  <div>1. Introduction</div>
+  <div class="l2">1.1 Problem definition · 1.2 Why PostgreSQL · 1.3 Real-world applications · 1.4 Research question · 1.5 Theoretical background</div>
+  <div>2. System Architecture</div>
+  <div class="l2">2.1 Components · 2.2 Data flow · 2.3 Protocols · 2.4 Deployment model</div>
+  <div>3. Database Design</div>
+  <div class="l2">3.1 ER model · 3.2 Table structures and field types · 3.3 Normalisation · 3.4 Indexes and constraints · 3.5 Views · 3.6 ML output tables · 3.7 Design rationale</div>
+  <div>4. Machine Learning Pipeline and Results</div>
+  <div class="l2">4.1 Data retrieval · 4.2 Pre-processing · 4.3 Algorithms · 4.4 Training and testing · 4.5 Performance · 4.6 Writing results back · 4.7 Displaying results · 4.8 Impact of the data structure</div>
+  <div>5. Implementation and Setup</div>
+  <div class="l2">5.1 Software and versions · 5.2 Project structure · 5.3 Step-by-step installation · 5.4 Configuration · 5.5 API reference</div>
+  <div>6. Conclusion and Evaluation</div>
+  <div class="l2">6.1 Summary · 6.2 Strengths · 6.3 Weaknesses · 6.4 Improvements · 6.5 Scalability and real-world suitability</div>
+  <div>References</div>
+  <div>Appendix – Project Deliverables</div>
+</section>
+
+<!-- ======================= 1. INTRODUCTION ======================= -->
+<section class="chapter">
+  <h2>1. Introduction</h2>
+
+  <h3>1.1 Problem Definition</h3>
+  <p><i>Customer churn</i> is when a customer stops using a company's service. In subscription
+  businesses such as telecommunications, banking, insurance and streaming, winning a new customer is
+  generally several times more expensive than keeping an existing one. Even a small drop in churn
+  therefore has a large effect on revenue [9]. Companies want to identify, <i>before they leave</i>,
+  the customers most likely to churn, so that retention actions such as discounts, contract upgrades
+  or support calls can go to the right people.</p>
+  <p>Operationally, the problem is a <b>binary classification</b> task. From a customer's
+  demographic, contract, billing and service attributes, estimate the probability
+  <i>P(churn = 1 | x)</i>, and group customers into actionable risk segments (Low / Medium / High).
+  The customer data is the company's operational data, so it already lives in a database. A
+  realistic solution must therefore work <i>with</i> the database rather than with exported files.
+  The model must read its data from the database, and its decisions must be stored where other
+  systems (CRM, call centre, reporting) can query them.</p>
+
+  <h3>1.2 Why PostgreSQL Was Selected</h3>
+  <ul>
+    <li><b>Structured, relational data.</b> Every customer has exactly one contract, one billing
+    profile and one service bundle, and several attributes come from small closed vocabularies
+    (contract type, payment method, internet type). This maps naturally onto a normalised relational
+    schema with foreign keys.</li>
+    <li><b>Data integrity.</b> PostgreSQL enforces <code>PRIMARY KEY</code>, <code>FOREIGN KEY</code>,
+    <code>CHECK</code> and <code>UNIQUE</code> constraints and fully ACID transactions [1]. Invalid
+    training data, such as a negative tenure or an unknown contract type, is rejected before it can
+    reach the model, and predictions are written atomically.</li>
+    <li><b>SQL for feature engineering.</b> Joins, views and aggregates let the feature set be
+    defined once, inside the database, and reused by training and online scoring.</li>
+    <li><b>Hybrid relational/document capability.</b> The <code>JSONB</code> type with GIN indexes [2]
+    lets semi-structured data (hyper-parameters, confusion matrices, feature importances) sit next to
+    relational data. It also made it possible to compare a relational and a document design inside
+    the same engine.</li>
+    <li><b>Open source and widely used.</b> PostgreSQL is free, cross-platform, available as an
+    official Docker image, and supported by every major Python data library.</li>
+  </ul>
+
+  <h3>1.3 Real-World Applications</h3>
+  <p>PostgreSQL is used as the system of record in finance, telecommunications, e-commerce and the
+  public sector. Managed cloud services such as Amazon RDS/Aurora, Google Cloud SQL and Azure Database
+  for PostgreSQL run it at very large scale. Churn and risk models of the kind built here are used in
+  telecom retention campaigns, bank customer attrition and credit-risk scoring, insurance policy
+  lapse prediction, and SaaS subscription analytics [9]. The architectural pattern is the same in all
+  of them: a scheduled training job reads from the operational or analytical database, and the
+  scores are written back to a table that the CRM and dashboards query.</p>
+
+  <h3>1.4 Technical Question</h3>
+  <div class="box">
+    <b>Research question:</b> <i>Can a machine-learning classifier be integrated with a relational
+    database so that (a) the model is trained only on data queried from the database,
+    (b) its outputs are persisted and served back from the database, and (c) how does the choice of
+    data structure (normalised tables vs. JSON documents) affect data-processing time, storage and
+    model performance?</i>
+  </div>
+
+  <h3>1.5 Theoretical Background</h3>
+  <h4>Relational model and normalisation</h4>
+  <p>Codd's relational model [3] represents data as relations (tables) of tuples over typed
+  attributes, with integrity expressed through keys. <i>Normalisation</i> removes redundancy and update
+  anomalies. In <b>1NF</b> every attribute holds atomic values. In <b>2NF</b> no non-key attribute
+  depends on only part of a composite key. In <b>3NF</b> no non-key attribute depends transitively on
+  the key through another non-key attribute [4]. Storing the text "Month-to-month" in 3,875 rows
+  violates 3NF, because the contract name depends on a contract-type code rather than on the
+  customer. Moving it to a lookup table removes the redundancy.</p>
+  <h4>Document model</h4>
+  <p>Document databases such as MongoDB, or PostgreSQL's JSONB, store each entity as one
+  self-contained, nested document. Reading a whole entity needs no joins, but repeated values are
+  stored in every document, and the database does not enforce a schema [2].</p>
+  <h4>Classification algorithms</h4>
+  <ul>
+    <li><b>Logistic Regression</b> models the log-odds of churn as a linear function of the features,
+    <i>P(y=1|x) = 1 / (1 + e<sup>−(w·x + b)</sup>)</i>, and fits <i>w</i> by maximising the
+    (regularised) likelihood [7]. It is fast and interpretable, and it serves as a strong baseline.</li>
+    <li><b>Random Forest</b> [5] is an ensemble of decision trees. Each tree is trained on a bootstrap
+    sample and considers a random subset of features at every split. Averaging many decorrelated trees
+    reduces variance and captures non-linear interactions such as "short tenure <i>and</i>
+    month-to-month contract".</li>
+    <li><b>k-Nearest Neighbours</b> [6] classifies a customer by the (distance-weighted) majority label
+    of the <i>k</i> most similar customers in feature space. Because it relies on distances, it needs
+    the features to be scaled.</li>
+  </ul>
+  <h4>Evaluation metrics</h4>
+  <p>The confusion matrix has four cells: true positives (TP), false positives (FP), true negatives
+  (TN) and false negatives (FN). From it:
+  <i>Accuracy = (TP+TN)/N</i>, <i>Precision = TP/(TP+FP)</i>, <i>Recall = TP/(TP+FN)</i>,
+  <i>F1 = 2·P·R/(P+R)</i>. ROC-AUC is the probability that a randomly chosen churner gets a higher
+  score than a randomly chosen non-churner. Only 26.5 % of the customers churn, so the classes are
+  imbalanced and accuracy alone is misleading: a model that predicts "no churn" for everyone already
+  reaches 73.5 % accuracy. <b>F1 and recall</b> are therefore the primary metrics.</p>
+</section>
+
+<!-- ======================= 2. ARCHITECTURE ======================= -->
+<section class="chapter">
+  <h2>2. System Architecture</h2>
+  <p>The application has a three-tier architecture: a web client, an application/API tier, and a
+  data tier. Two batch processes, the ETL loader and the ML training job, sit beside them. Figure 1
+  shows the components and how they communicate.</p>
+  <figure>
+    <img src="../docs/architecture.png" alt="System architecture diagram">
+    <figcaption>Figure 1 – System architecture and data flow (source file: docs/architecture.svg).</figcaption>
+  </figure>
+
+  <h3>2.1 Components</h3>
+  <table>
+    <tr><th style="width:22%">Component</th><th style="width:28%">Technology</th><th>Responsibility</th></tr>
+    <tr><td>Web client</td><td>HTML5, CSS3, vanilla JavaScript (<code>fetch</code>, SVG). No frameworks or libraries.</td>
+        <td>Dashboard (KPIs, segment chart, confusion matrix, feature importance, benchmark), paginated customer list with filters, customer detail drawer, new-customer prediction form, model comparison.</td></tr>
+    <tr><td>REST API</td><td>Python 3.13, Flask 3.1, psycopg2</td>
+        <td>Serves the static client. Exposes JSON endpoints that run parameterised SQL. Loads the active model file and scores new customers online.</td></tr>
+    <tr><td>Database</td><td>PostgreSQL 16.16</td>
+        <td>System of record for customer data, ML features (views), metrics and predictions. Enforces integrity.</td></tr>
+    <tr><td>ETL loader</td><td>pandas, psycopg2 <code>execute_values</code></td>
+        <td>One-time import of the Kaggle CSV into the normalised tables. Also builds the JSONB copy used for the benchmark.</td></tr>
+    <tr><td>ML training job</td><td>scikit-learn 1.10, joblib</td>
+        <td>Queries the feature view, pre-processes, trains and evaluates 3 models, and writes <code>model_runs</code> and <code>predictions</code> back.</td></tr>
+    <tr><td>Model artefacts</td><td>joblib files on disk</td>
+        <td>Serialized scikit-learn pipelines (pre-processing and classifier). The file path is stored in <code>model_runs.model_path</code>.</td></tr>
+  </table>
+  <p>No separate cache layer is used. PostgreSQL's shared buffers hold the whole working set (about
+  3 MB), and the API keeps the active model in memory after it first loads it.</p>
+
+  <h3>2.2 Data Flow</h3>
+  <ol>
+    <li><b>Ingestion (once):</b> CSV → <code>etl/load_data.py</code> → cleaned and type-converted →
+    <code>INSERT</code> into lookup, <code>customers</code>, <code>accounts</code>, <code>services</code>
+    and <code>churn_labels</code>. After this step the CSV is never used again.</li>
+    <li><b>Training (batch, two-way):</b> ① <code>SELECT … FROM v_customer_features</code> →
+    pandas DataFrame → pre-processing → fit/evaluate → ② <code>joblib.dump()</code> →
+    ③ <code>INSERT INTO model_runs</code> (metrics as NUMERIC and JSONB) and
+    <code>INSERT INTO predictions</code> (7,043 rows), in a single transaction. The previous model is
+    deactivated in the same transaction.</li>
+    <li><b>Serving (online):</b> browser → <code>GET /api/…</code> → Flask → <code>SELECT</code> on
+    <code>v_latest_predictions</code> / <code>model_runs</code> → JSON → rendered as tables and SVG
+    charts.</li>
+    <li><b>Online scoring (two-way):</b> browser form → <code>POST /api/predict</code> →
+    <code>INSERT</code> customer, account and services → read back through
+    <code>v_customer_features</code> → model → <code>INSERT INTO predictions</code>
+    (<code>data_split = 'live'</code>) → JSON response.</li>
+  </ol>
+
+  <h3>2.3 Protocols</h3>
+  <ul>
+    <li><b>Client ↔ API:</b> HTTP/1.1 over TCP (port 5000), REST style, JSON payloads
+    (<code>application/json</code>).</li>
+    <li><b>API / ETL / ML ↔ PostgreSQL:</b> the PostgreSQL frontend/backend wire protocol
+    (v3) over TCP port 5432, through the libpq-based psycopg2 driver, with SCRAM-SHA-256
+    authentication. All queries that take user input are parameterised, which prevents SQL
+    injection.</li>
+    <li><b>Training job ↔ API:</b> no direct communication. They are decoupled through the database
+    (the <code>is_active</code> flag) and the model file.</li>
+  </ul>
+
+  <h3>2.4 Deployment Model</h3>
+  <p>The system runs on a <b>single machine</b> (Windows 11, localhost), and all components
+  communicate over the loopback interface. It is <b>not distributed</b>. The layers are separated by
+  network protocols, though, so each tier could move to its own host or container without code
+  changes: only the <code>.env</code> connection settings would change. A
+  <code>docker-compose.yml</code> file is provided to run PostgreSQL as a container. Section 6.5
+  discusses how the system could scale out.</p>
+</section>
+
+<!-- ======================= 3. DATABASE DESIGN ======================= -->
+<section class="chapter">
+  <h2>3. Database Design</h2>
+
+  <h3>3.1 Entity–Relationship Model</h3>
+  <figure>
+    <img src="../docs/er_diagram.png" alt="ER diagram">
+    <figcaption>Figure 2 – ER diagram of <code>churn_db</code> (source file: docs/er_diagram.svg).</figcaption>
+  </figure>
+  <p>The central entity is <code>customers</code>. The flat CSV row was split by <i>subject</i>.
+  Demographics stay in <code>customers</code>. The commercial contract goes to <code>accounts</code>
+  (1:1) and the subscribed services to <code>services</code> (1:1). The ground-truth label goes to
+  <code>churn_labels</code> (1:0..1), because new customers have no label yet. Three lookup tables
+  hold the closed vocabularies. Two ML tables store model outputs: one training run has N
+  predictions, and one customer can have N predictions over time.</p>
+
+  <h3>3.2 Table Structures and Field Types</h3>
+  <table>
+    <tr><th>Table</th><th>Key fields</th><th>Notable types / constraints</th><th class="n">Rows</th></tr>
+    <tr><td><code>customers</code></td><td>customer_id PK</td><td>VARCHAR(20); gender CHECK IN ('Male','Female'); 3 × BOOLEAN; created_at TIMESTAMPTZ</td><td class="n">7,043</td></tr>
+    <tr><td><code>accounts</code></td><td>customer_id PK/FK</td><td>tenure SMALLINT CHECK ≥ 0; monthly NUMERIC(8,2) ≥ 0; total NUMERIC(10,2) NULL; FKs to contract_types, payment_methods</td><td class="n">7,043</td></tr>
+    <tr><td><code>services</code></td><td>customer_id PK/FK</td><td>phone_service BOOLEAN; 7 optional add-ons as BOOLEAN NULL; FK to internet_service_types</td><td class="n">7,043</td></tr>
+    <tr><td><code>churn_labels</code></td><td>customer_id PK/FK</td><td>churned BOOLEAN NOT NULL (target); observed_at</td><td class="n">7,043</td></tr>
+    <tr><td><code>contract_types</code></td><td>contract_type_id SMALLSERIAL</td><td>name UNIQUE</td><td class="n">3</td></tr>
+    <tr><td><code>payment_methods</code></td><td>payment_method_id SMALLSERIAL</td><td>name UNIQUE, is_automatic BOOLEAN</td><td class="n">4</td></tr>
+    <tr><td><code>internet_service_types</code></td><td>internet_service_id SMALLSERIAL</td><td>name UNIQUE</td><td class="n">3</td></tr>
+    <tr><td><code>model_runs</code></td><td>run_id SERIAL</td><td>metrics NUMERIC(6,4); hyperparameters, confusion_matrix, feature_importance JSONB; is_active</td><td class="n">3</td></tr>
+    <tr><td><code>predictions</code></td><td>prediction_id BIGSERIAL</td><td>FK customer, FK run; probability NUMERIC(5,4) CHECK 0–1; risk_segment / data_split CHECK enums; UNIQUE(customer_id, run_id)</td><td class="n">7,043+</td></tr>
+    <tr><td><code>customer_documents</code></td><td>customer_id PK</td><td>doc JSONB, GIN index (benchmark only)</td><td class="n">7,043</td></tr>
+  </table>
+  <p><b>Type choices.</b> Yes/No columns became <code>BOOLEAN</code> (1 byte) instead of text.
+  Money uses exact <code>NUMERIC</code> rather than floating point. Tenure fits in
+  <code>SMALLINT</code>. The source file uses the values "No internet service" and "No phone
+  service". These are stored as <b>SQL NULL</b> ("not applicable"), because they state that the
+  service does not exist rather than giving a third value of the attribute. This keeps the column
+  truly Boolean and avoids duplicating information already held in <code>internet_service_id</code>.
+  The 11 customers with <code>tenure = 0</code> have a blank <code>TotalCharges</code>, which is
+  stored as NULL.</p>
+
+  <h3>3.3 Normalisation Approach</h3>
+  <ul>
+    <li><b>1NF:</b> all attributes are atomic. Each service is a separate column, with no lists in
+    a single field.</li>
+    <li><b>2NF:</b> every table has a single-column primary key, so partial dependencies cannot
+    occur.</li>
+    <li><b>3NF:</b> the contract, payment and internet-type names depend on their codes, not on the
+    customer. They were moved into lookup tables referenced by foreign keys, which removes the
+    transitive dependency <i>customer → contract code → contract name</i>. The derived attribute
+    <code>is_automatic</code> of a payment method is stored once per method, not once per
+    customer.</li>
+    <li><b>Vertical decomposition (1:1 tables):</b> <code>accounts</code>, <code>services</code> and
+    <code>churn_labels</code> share the customer key. This is not required by 3NF. It groups
+    attributes that change for different reasons (billing vs. product vs. outcome), and it keeps the
+    label separate so that unlabeled live customers can be stored without NULL labels.</li>
+  </ul>
+
+  <h3>3.4 Indexes and Constraints</h3>
+  <table>
+    <tr><th>Index</th><th>Purpose</th></tr>
+    <tr><td>PK B-tree indexes (all tables)</td><td>Join keys of <code>v_customer_features</code>; single-customer lookups.</td></tr>
+    <tr><td><code>ix_accounts_contract</code>, <code>ix_accounts_payment</code>, <code>ix_services_internet</code></td><td>Index the foreign keys, for filtered queries by contract, payment or internet type and for FK checks when a lookup row is deleted.</td></tr>
+    <tr><td><code>ix_pred_run_prob (run_id, churn_probability DESC)</code></td><td>Serves the dashboard's main query, "highest-risk customers of the active run", as an index range scan.</td></tr>
+    <tr><td><code>ix_pred_run_segment (run_id, risk_segment)</code></td><td>Segment filter and segment aggregates.</td></tr>
+    <tr><td><code>ux_model_runs_one_active</code> – partial UNIQUE index <code>WHERE is_active</code></td><td>Guarantees at most <b>one</b> active model at the database level.</td></tr>
+    <tr><td><code>ix_customer_documents_gin</code> (GIN on JSONB)</td><td>Supports <code>@&gt;</code> containment queries in the document benchmark.</td></tr>
+  </table>
+
+  <h3>3.5 Views</h3>
+  <p><code>v_customer_features</code> joins the six data tables back into one wide row per customer.
+  It is the <b>feature contract</b> between the database and the model. Training, online scoring and
+  the API all read through it, so the features cannot drift apart between training and serving.
+  <code>v_latest_predictions</code> joins the predictions of the active run with customer
+  attributes for the UI.</p>
+  <pre>CREATE OR REPLACE VIEW v_customer_features AS
+SELECT c.customer_id, c.gender, c.senior_citizen, c.partner, c.dependents,
+       a.tenure_months, ct.name AS contract_type, pm.name AS payment_method,
+       a.paperless_billing, a.monthly_charges, a.total_charges,
+       s.phone_service, s.multiple_lines, ist.name AS internet_service,
+       s.online_security, s.online_backup, s.device_protection, s.tech_support,
+       s.streaming_tv, s.streaming_movies, cl.churned
+FROM customers c
+JOIN accounts a               ON a.customer_id = c.customer_id
+JOIN services s               ON s.customer_id = c.customer_id
+JOIN contract_types ct        ON ct.contract_type_id = a.contract_type_id
+JOIN payment_methods pm       ON pm.payment_method_id = a.payment_method_id
+JOIN internet_service_types ist ON ist.internet_service_id = s.internet_service_id
+LEFT JOIN churn_labels cl     ON cl.customer_id = c.customer_id;</pre>
+
+  <h3>3.6 ML Output Tables</h3>
+  <p><code>model_runs</code> records every training run: algorithm, hyper-parameters (JSONB),
+  train/test sizes, five metrics, confusion matrix and feature importance (JSONB), the time spent
+  fetching data from the database, the training time, and the model file path. This gives a
+  queryable experiment history. <code>predictions</code> stores one row per customer and run, with
+  the probability, the 0.5-threshold decision, the risk segment (Low &lt; 0.30 ≤ Medium &lt; 0.60 ≤
+  High), and which split the customer was in (<code>train</code>, <code>test</code> or
+  <code>live</code>).</p>
+
+  <h3>3.7 Design Rationale</h3>
+  <ul>
+    <li>A normalised design keeps data <b>consistent</b> (one place to rename a contract type) and
+    <b>small</b> (3.3 MB vs. 10.1 MB as documents, see 4.8). Constraints act as a first data-quality
+    gate for the model.</li>
+    <li>The model's wide, denormalised input is created <b>virtually</b> by a view, so the
+    analytical shape does not compromise the storage design.</li>
+    <li>JSONB is used where the structure varies by algorithm (hyper-parameters, feature lists).
+    Stable, frequently filtered values (metrics) are typed columns.</li>
+    <li>Predictions are keyed by <code>run_id</code>, so model versions never overwrite each other.
+    The history is preserved and the runs can be compared.</li>
+  </ul>
+</section>
+
+<!-- ======================= 4. ML PIPELINE ======================= -->
+<section class="chapter">
+  <h2>4. Machine Learning Pipeline and Results</h2>
+
+  <h3>4.1 Retrieving the Data for the Model (SQL)</h3>
+  <p>The training job (<code>ml/train.py</code>) opens a psycopg2 connection and runs one SQL query
+  against the feature view. The result set is converted directly into a pandas DataFrame. No file is
+  exported or read at any point.</p>
+  <pre>SELECT customer_id, gender, senior_citizen, partner, dependents, tenure_months,
+       contract_type, payment_method, paperless_billing, monthly_charges, total_charges,
+       phone_service, multiple_lines, internet_service, online_security, online_backup,
+       device_protection, tech_support, streaming_tv, streaming_movies, churned
+FROM v_customer_features
+WHERE churned IS NOT NULL;          -- only labelled customers are used for training</pre>
+  <p>The query returns 7,043 rows. PostgreSQL executes the 6-way join in about 12 ms
+  (<code>EXPLAIN ANALYZE</code>: hash joins). The whole fetch, including the connection and the
+  conversion to a DataFrame, took 75.6 ms and is logged in <code>model_runs.fetch_time_ms</code>.</p>
+
+  <h3>4.2 Data Pre-processing</h3>
+  <p><b>Cleaning (ETL and database level):</b> whitespace was trimmed. The 11 blank
+  <code>TotalCharges</code> values were converted to NULL, and the data was checked for duplicate
+  IDs (none were found). "Yes/No" values were cast to BOOLEAN, and "No … service" was mapped to NULL.
+  Constraints reject out-of-range values.</p>
+  <p><b>Model level</b> (<code>ml/features.py</code>, a scikit-learn <code>ColumnTransformer</code>
+  inside a <code>Pipeline</code>, so exactly the same transformation is applied at training and
+  scoring time):</p>
+  <table>
+    <tr><th>Feature group</th><th>Columns</th><th>Transformation</th></tr>
+    <tr><td>Numeric (3)</td><td>tenure_months, monthly_charges, total_charges</td><td>NULL total → 0 (a customer with tenure 0 has been billed nothing); median imputation; <b>z-score standardisation</b> (StandardScaler)</td></tr>
+    <tr><td>Binary (5)</td><td>senior_citizen, partner, dependents, paperless_billing, phone_service</td><td>BOOLEAN → 0/1</td></tr>
+    <tr><td>Tri-state (7)</td><td>multiple_lines, online_security … streaming_movies</td><td>TRUE/FALSE/NULL → "Yes"/"No"/"NoService" → one-hot</td></tr>
+    <tr><td>Categorical (4)</td><td>gender, contract_type, payment_method, internet_service</td><td>One-hot encoding (<code>handle_unknown="ignore"</code>)</td></tr>
+  </table>
+  <p>The result is 19 raw attributes expanded into 41 model features. Class imbalance (26.5 %
+  churners) is handled with <code>class_weight="balanced"</code> for Logistic Regression and Random
+  Forest. The weights are inversely proportional to class frequency, which raises recall on the
+  minority class.</p>
+
+  <h3>4.3 Algorithms</h3>
+  <table>
+    <tr><th>Algorithm</th><th>Hyper-parameters (stored in model_runs.hyperparameters)</th></tr>
+    <tr><td>Logistic Regression</td><td>L2 regularisation, C = 1.0, class_weight = balanced, max_iter = 2000</td></tr>
+    <tr><td>Random Forest</td><td>300 trees, max_depth = 10, min_samples_leaf = 5, class_weight = balanced</td></tr>
+    <tr><td>k-Nearest Neighbours</td><td>k = 25, distance-weighted, Euclidean on scaled features</td></tr>
+  </table>
+
+  <h3>4.4 Training and Testing</h3>
+  <p>The labelled data was split into <b>80 % training (5,634)</b> and <b>20 % test (1,409)</b>
+  customers. The split is <i>stratified</i> by the target, so both sets keep the 26.5 % churn rate,
+  and it uses a fixed random seed (42) so that the results can be reproduced. Each model was fitted
+  on the training set only and evaluated on the unseen test set. The model with the highest test
+  F1-score becomes the <i>active</i> model.</p>
+
+  <h3>4.5 Model Performance</h3>
+  <table>
+    <tr><th>Model</th><th class="n">Accuracy</th><th class="n">Precision</th><th class="n">Recall</th><th class="n">F1-score</th><th class="n">ROC-AUC</th><th class="n">Error rate</th><th class="n">Train time</th></tr>
+    <tr><td>Logistic Regression</td><td class="n">0.738</td><td class="n">0.504</td><td class="n">0.783</td><td class="n">0.614</td><td class="n">0.842</td><td class="n">0.262</td><td class="n">39 ms</td></tr>
+    <tr class="best"><td>Random Forest ★</td><td class="n">0.755</td><td class="n">0.526</td><td class="n">0.781</td><td class="n">0.629</td><td class="n">0.841</td><td class="n">0.245</td><td class="n">471 ms</td></tr>
+    <tr><td>kNN (k = 25)</td><td class="n">0.763</td><td class="n">0.556</td><td class="n">0.535</td><td class="n">0.545</td><td class="n">0.807</td><td class="n">0.237</td><td class="n">16 ms</td></tr>
+  </table>
+  <p class="caption">Table – Test-set metrics (n = 1,409, threshold 0.5). ★ = active model.</p>
+
+  <div class="two">
+    <div>
+      <h4>Confusion matrix – Random Forest</h4>
+      <table>
+        <tr><th></th><th class="n">Predicted stay</th><th class="n">Predicted churn</th></tr>
+        <tr><th>Actual stay (1,035)</th><td class="n">TN = 772</td><td class="n">FP = 263</td></tr>
+        <tr><th>Actual churn (374)</th><td class="n">FN = 82</td><td class="n">TP = 292</td></tr>
+      </table>
+    </div>
+    <div>
+      <h4>Risk segments vs. actual churn (test set)</h4>
+      <table>
+        <tr><th>Segment</th><th class="n">Customers</th><th class="n">Avg. prob.</th><th class="n">Actual churn</th></tr>
+        <tr><td>High (≥ 0.60)</td><td class="n">443</td><td class="n">0.766</td><td class="n">56.2 %</td></tr>
+        <tr><td>Medium (0.30–0.60)</td><td class="n">337</td><td class="n">0.443</td><td class="n">26.7 %</td></tr>
+        <tr><td>Low (&lt; 0.30)</td><td class="n">629</td><td class="n">0.118</td><td class="n">5.6 %</td></tr>
+      </table>
+    </div>
+  </div>
+  <p><b>Interpretation.</b> kNN has the highest accuracy, but it misses almost half of the churners
+  (recall 0.535). This illustrates why accuracy is not the right criterion for imbalanced data.
+  Random Forest and Logistic Regression have nearly the same ROC-AUC (≈ 0.84). Random Forest gives
+  the best precision–recall balance (F1 0.629) and catches <b>78 % of churners</b>. Its cost is
+  false alarms: 263 loyal customers would receive a retention offer. In a churn campaign a missed
+  churner (lost revenue) usually costs more than an unnecessary offer, so this trade-off is
+  acceptable, and the threshold can be tuned. The segments are well calibrated. A "High" customer is
+  ten times more likely to churn than a "Low" one, so the segment column stored in the database is
+  directly actionable.</p>
+  <p><b>Most important features</b> (Random Forest, mean impurity decrease): month-to-month contract
+  (0.138), tenure (0.117), total charges (0.100), two-year contract (0.078), monthly charges
+  (0.068), no online security (0.065), no tech support (0.058) and fiber-optic internet (0.050). The
+  database confirms this with a simple query: the churn rate is 42.7 % for month-to-month contracts,
+  11.3 % for one-year and 2.8 % for two-year contracts.</p>
+
+  <h3>4.6 Writing the Model Output Back to the Database</h3>
+  <p>After evaluation, the training job writes the following in <b>one transaction</b>: it
+  deactivates the previous active model, inserts one <code>model_runs</code> row per algorithm (with
+  metrics and JSONB details), and bulk-inserts a prediction for all 7,043 customers using the best
+  model (<code>execute_values</code>). If any step fails, nothing is committed, so the dashboard
+  never sees a half-written model.</p>
+  <pre>INSERT INTO predictions (customer_id, run_id, churn_probability, predicted_churn,
+                         risk_segment, data_split)
+VALUES ('7590-VHVEG', 2, 0.7126, true, 'High', 'train'), ... ;   -- 7,043 rows</pre>
+  <p>These results can be used directly from SQL by any other system:</p>
+  <pre>SELECT customer_id, churn_probability, contract_type, tenure_months
+FROM v_latest_predictions
+WHERE risk_segment = 'High' AND actual_churn IS DISTINCT FROM true
+ORDER BY churn_probability DESC
+LIMIT 50;                -- retention call list for the CRM team</pre>
+
+  <h3>4.7 Displaying the Results in the System</h3>
+  <p>The web client reads everything through the API from PostgreSQL. Figures 3–6 show the four
+  screens.</p>
+  <figure>
+    <img src="img/ui_dashboard.png" alt="Dashboard">
+    <figcaption>Figure 3 – Dashboard: KPIs, risk segments, confusion matrix, top features and the structure benchmark, all read from PostgreSQL.</figcaption>
+  </figure>
+  <figure>
+    <img src="img/ui_customers.png" alt="Customers">
+    <figcaption>Figure 4 – Customer list from <code>v_latest_predictions</code>, sorted by churn probability, with segment, contract and search filters (server-side SQL, paginated).</figcaption>
+  </figure>
+  <figure>
+    <img src="img/ui_predict_result.jpg" alt="Prediction">
+    <figcaption>Figure 5 – Online scoring: a new customer is inserted, scored (85.4 %, High risk) and stored as <code>prediction_id</code> 7045.</figcaption>
+  </figure>
+  <p>The new customer created in Figure 5 can be confirmed in the database:</p>
+  <pre>churn_db=&gt; SELECT prediction_id, customer_id, run_id, churn_probability, risk_segment, data_split
+           FROM predictions WHERE data_split = 'live';
+ prediction_id | customer_id  | run_id | churn_probability | risk_segment | data_split
+---------------+--------------+--------+-------------------+--------------+------------
+          7045 | NEW-08BE2BAD |      2 |            0.8543 | High         | live</pre>
+  <figure>
+    <img src="img/ui_models.png" alt="Models">
+    <figcaption>Figure 6 – Model history from <code>model_runs</code> and the metric comparison chart (drawn with plain SVG).</figcaption>
+  </figure>
+
+  <h3>4.8 Impact of the Data Structure</h3>
+  <p>To measure the effect of the data structure, the ETL step also stored every customer as a
+  single nested JSONB document in <code>customer_documents</code> (demographics, account and
+  services sub-objects), which is the shape a MongoDB collection would have. <code>ml/benchmark.py</code>
+  ran the same workloads against both structures in the same PostgreSQL instance, reporting the
+  median of 15 runs:</p>
+  <table>
+    <tr><th>Workload</th><th class="n">Relational (3NF + JOIN)</th><th class="n">Document (JSONB)</th><th>Comment</th></tr>
+    <tr><td>Full feature extraction (7,043 × 21)</td><td class="n"><b>25.1 ms</b></td><td class="n">36.1 ms</td><td>Extracting 21 keys from each document and casting them costs more than 5 hash joins on small lookup tables.</td></tr>
+    <tr><td>Filtered aggregate (M2M + Fiber)</td><td class="n"><b>1.6 ms</b></td><td class="n">3.0 ms</td><td>Typed integer comparisons vs. GIN containment and JSON decoding.</td></tr>
+    <tr><td>Single customer by key</td><td class="n">0.75 ms</td><td class="n"><b>0.11 ms</b></td><td>The document wins: one row and no joins.</td></tr>
+    <tr><td>Storage (data + indexes)</td><td class="n"><b>3.3 MB</b></td><td class="n">10.1 MB</td><td>Key names and repeated strings are stored in every document.</td></tr>
+    <tr><td>Random Forest F1 on the same split</td><td class="n">0.6404</td><td class="n">0.6404</td><td>Identical: the model is independent of the storage format.</td></tr>
+  </table>
+  <p><b>Discussion.</b> The data structure affects <i>data-processing time and storage</i>, not
+  model quality. Both sources produce the same DataFrame after pre-processing, so the classifier is
+  identical. (This benchmark used <code>ORDER BY customer_id</code>, which explains its slightly
+  different F1 from Section 4.5.) For the analytical workload that ML training represents, which
+  reads many rows and a few typed columns, the normalised relational design was about 30 % faster
+  and three times smaller. The document design is better when a whole entity is read by its key, as
+  in an online "customer profile" API. Bulk training is the dominant workload here, and the schema is
+  stable and well-known, so the relational design is the better fit. JSONB remains useful for the
+  variable parts (hyper-parameters, feature-importance lists).</p>
+</section>
+
+<!-- ======================= 5. IMPLEMENTATION ======================= -->
+<section class="chapter">
+  <h2>5. Implementation and Setup</h2>
+
+  <h3>5.1 Software and Versions</h3>
+  <table>
+    <tr><th>Software</th><th>Version</th><th>Role</th></tr>
+    <tr><td>Windows 11 Pro</td><td>10.0.26300</td><td>Host operating system</td></tr>
+    <tr><td>PostgreSQL</td><td>16.16 (EDB build, x64)</td><td>Database server, psql client</td></tr>
+    <tr><td>Docker / Docker Compose (optional)</td><td>29.10 · image <code>postgres:16</code></td><td>Containerised alternative for the database</td></tr>
+    <tr><td>Python</td><td>3.13.17</td><td>ETL, ML, API</td></tr>
+    <tr><td>psycopg2-binary</td><td>2.9.13</td><td>PostgreSQL driver</td></tr>
+    <tr><td>pandas / NumPy</td><td>3.1.2 / 2.5.5</td><td>Data frames</td></tr>
+    <tr><td>scikit-learn / joblib</td><td>1.10.0 / 1.6.0</td><td>Models, pre-processing, serialization</td></tr>
+    <tr><td>Flask</td><td>3.1.3</td><td>REST API and static server</td></tr>
+    <tr><td>Browser</td><td>Microsoft Edge 159 / any modern browser</td><td>Client (HTML, CSS, JS only)</td></tr>
+  </table>
+
+  <h3>5.2 Project Structure</h3>
+  <pre>database-proje/
+├── data/Telco-Customer-Churn.csv      source dataset (used once by ETL)
+├── db/schema.sql                      tables, constraints, indexes, views
+├── db/setup_db.py                     creates role + database + schema
+├── docker-compose.yml                 optional PostgreSQL container
+├── .env.example                       connection settings
+├── common/db.py                       shared connection helper
+├── etl/load_data.py                   CSV → normalised tables (+ JSONB copy)
+├── ml/features.py                     feature SQL + pre-processing pipeline
+├── ml/train.py                        train / evaluate / write back
+├── ml/benchmark.py                    relational vs. document benchmark
+├── api/app.py                         Flask REST API
+├── frontend/index.html, style.css, app.js
+└── docs/architecture.svg, er_diagram.svg, benchmark.json</pre>
+
+  <h3>5.3 Step-by-Step Installation</h3>
+  <h4>Step 1 – Start PostgreSQL (option A: Docker)</h4>
+  <pre>docker compose up -d
+# the container creates churn_user / churn_db and runs db/schema.sql automatically</pre>
+  <h4>Step 1 – Start PostgreSQL (option B: local installation, used in this project)</h4>
+  <pre>winget install -e --id PostgreSQL.PostgreSQL.16
+# On this machine the installer could not register the Windows service
+# (Docker Desktop also failed because WSL was not installed), so the
+# server was initialised and started manually without admin rights:
+"C:\Program Files\PostgreSQL\16\bin\initdb.exe" -D "%USERPROFILE%\pgdata16" -U postgres -W -E UTF8 --locale=C -A scram-sha-256
+"C:\Program Files\PostgreSQL\16\bin\pg_ctl.exe" -D "%USERPROFILE%\pgdata16" -l "%USERPROFILE%\pgdata16.log" start</pre>
+  <h4>Step 2 – Python environment</h4>
+  <pre>python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+copy .env.example .env</pre>
+  <h4>Step 3 – Create the database and load the data</h4>
+  <pre>python db/setup_db.py --superuser postgres --superpassword &lt;password&gt;   # option B only
+  role churn_user created
+  database churn_db created
+  schema.sql applied
+python etl/load_data.py
+  read 7043 rows from CSV
+  loaded 7043 customers into PostgreSQL in 1.32s</pre>
+  <h4>Step 4 – Train the models and write the results back</h4>
+  <pre>python ml/train.py
+  fetched 7043 labelled rows from PostgreSQL in 75.6 ms
+  LogisticRegression   acc=0.738 prec=0.504 rec=0.783 f1=0.614 auc=0.842 (39 ms)
+  RandomForest         acc=0.755 prec=0.526 rec=0.781 f1=0.629 auc=0.841 (471 ms)
+  kNN                  acc=0.763 prec=0.556 rec=0.535 f1=0.545 auc=0.807 (16 ms)
+  best model by F1: RandomForest
+  wrote 7043 predictions (run_id=2) back to PostgreSQL
+python ml/benchmark.py          # writes docs/benchmark.json</pre>
+  <h4>Step 5 – Run the application</h4>
+  <pre>python api/app.py               # open http://localhost:5000</pre>
+
+  <h3>5.4 Configuration</h3>
+  <table>
+    <tr><th>Setting (.env)</th><th>Default</th><th>Description</th></tr>
+    <tr><td>DB_HOST / DB_PORT</td><td>localhost / 5432</td><td>PostgreSQL address</td></tr>
+    <tr><td>DB_NAME</td><td>churn_db</td><td>Application database</td></tr>
+    <tr><td>DB_USER / DB_PASSWORD</td><td>churn_user / churn_pass</td><td>Least-privilege application role (owner of churn_db only, not a superuser)</td></tr>
+  </table>
+  <p>The PostgreSQL server uses its default settings (shared_buffers 128 MB, max_connections 100),
+  UTF-8 encoding, the C locale and SCRAM-SHA-256 password authentication. Risk thresholds (0.30 /
+  0.60) and model hyper-parameters are defined in <code>ml/features.py</code> and
+  <code>ml/train.py</code>.</p>
+
+  <h3>5.5 API Reference</h3>
+  <table>
+    <tr><th>Method / path</th><th>Description</th><th>Main SQL source</th></tr>
+    <tr><td>GET /api/summary</td><td>KPIs of the active model</td><td>model_runs ⋈ predictions</td></tr>
+    <tr><td>GET /api/segments</td><td>Customers, avg. probability and actual churn per segment</td><td>v_latest_predictions</td></tr>
+    <tr><td>GET /api/predictions?segment=&amp;contract=&amp;q=&amp;limit=&amp;offset=</td><td>Filtered, paginated prediction list</td><td>v_latest_predictions</td></tr>
+    <tr><td>GET /api/customers/&lt;id&gt;</td><td>Profile and prediction history</td><td>v_customer_features, predictions</td></tr>
+    <tr><td>GET /api/model-runs</td><td>All training runs with metrics</td><td>model_runs</td></tr>
+    <tr><td>GET /api/lookups</td><td>Values for the form drop-downs</td><td>lookup tables</td></tr>
+    <tr><td>POST /api/predict</td><td>Insert a new customer, score it, and store the prediction</td><td>INSERT ×4, SELECT view</td></tr>
+    <tr><td>GET /api/benchmark</td><td>Structure benchmark results</td><td>docs/benchmark.json</td></tr>
+  </table>
+</section>
+
+<!-- ======================= 6. CONCLUSION ======================= -->
+<section class="chapter">
+  <h2>6. Conclusion and Evaluation</h2>
+
+  <h3>6.1 Summary of Outcomes</h3>
+  <p>The project built a working, reproducible system in which PostgreSQL and a machine-learning
+  model exchange data in both directions. The Telco churn dataset was imported into a constrained
+  3NF schema. The model is trained only on data from a SQL view. Metrics and 7,043 predictions are
+  persisted transactionally, and new customers are scored online with their predictions stored
+  immediately. The best model (Random Forest) identifies 78 % of churners with ROC-AUC 0.84, and its
+  risk segments separate customers sharply (56 % vs. 6 % actual churn). The benchmark showed that the
+  relational structure is faster and smaller for the analytical workload and makes no difference to
+  model quality. This answers the research question in Section 1.4.</p>
+
+  <h3>6.2 Strengths</h3>
+  <ul>
+    <li><b>True integration:</b> no CSV is used after ingestion. A single view defines the features
+    for both training and serving, which prevents training/serving skew.</li>
+    <li><b>Data integrity:</b> foreign keys, CHECK constraints, a partial unique index (one active
+    model) and transactional write-back.</li>
+    <li><b>Traceability:</b> every prediction references the model run that produced it, and the
+    run history with metrics and hyper-parameters can be queried with SQL.</li>
+    <li><b>Simple, portable client:</b> pure HTML, CSS and JavaScript with no build step and no
+    third-party libraries. Charts are drawn with SVG.</li>
+    <li><b>Reproducible:</b> pinned versions, a fixed random seed, Docker or local setup, and
+    scripted steps.</li>
+  </ul>
+
+  <h3>6.3 Weaknesses and Limitations</h3>
+  <ul>
+    <li>The dataset is a single static snapshot with no time dimension, so the model predicts
+    "who has churned" rather than "who will churn next month". Real systems need temporal
+    features (usage trends, support tickets).</li>
+    <li>The precision of 0.53 means about half of the flagged customers would not have left. The
+    decision threshold was not optimised for business cost.</li>
+    <li>Hyper-parameters were chosen manually. No cross-validated search was performed.</li>
+    <li>Training is triggered manually. There is no scheduler, drift monitoring, or authentication
+    on the API, and Flask's development server is not meant for production.</li>
+    <li>Everything runs on a single machine, so there is no high availability.</li>
+  </ul>
+
+  <h3>6.4 Suggestions for Improvement</h3>
+  <ul>
+    <li>Use <code>GridSearchCV</code> / cross-validation, try gradient boosting (XGBoost/LightGBM),
+    and tune the threshold with a cost matrix (offer cost vs. customer lifetime value).</li>
+    <li>Add explainability per prediction (e.g. SHAP values stored as JSONB in
+    <code>predictions</code>).</li>
+    <li>Schedule retraining (cron / Airflow / <code>pg_cron</code>) and monitor drift by comparing new
+    feature distributions with the training data in SQL.</li>
+    <li>Add authentication, serve the API with Gunicorn/Waitress behind a reverse proxy, and add
+    connection pooling (psycopg2 pool or PgBouncer).</li>
+    <li>Move ML closer to the data with in-database options such as PostgresML or MADlib.</li>
+  </ul>
+
+  <h3>6.5 Scalability and Real-World Suitability</h3>
+  <p>At 7,043 customers every operation finishes in milliseconds. The design scales well because
+  the heavy work is done by set-based SQL and by indexes, and the tiers are separated by network
+  protocols. For millions of customers, the following steps would apply:</p>
+  <ul>
+    <li><b>Read scaling:</b> send training extracts and dashboard queries to streaming-replication
+    read replicas, so they do not compete with the operational load on the primary.</li>
+    <li><b>Write and data volume:</b> partition <code>predictions</code> by <code>run_id</code> or
+    by date (declarative partitioning), and drop old partitions cheaply. Load in bulk with
+    <code>COPY</code>. Shard with Citus if one node is not enough.</li>
+    <li><b>Training:</b> stream batches with server-side cursors instead of loading all rows into
+    memory, or train on a sample. The model file can be moved to object storage.</li>
+    <li><b>API:</b> it is stateless apart from the cached model, so it can be scaled horizontally
+    behind a load balancer, with Redis as an optional cache for dashboard aggregates.</li>
+  </ul>
+  <p>The architecture (an operational database, a batch scoring job, and a score table consumed by
+  applications) is the same as in production churn systems. With the hardening listed in 6.4 it
+  would be suitable for real use. As it stands, it is a solid proof of concept for decision support
+  integrated with a database.</p>
+</section>
+
+<!-- ======================= REFERENCES ======================= -->
+<section class="chapter refs">
+  <h2>References</h2>
+  <p>[1] The PostgreSQL Global Development Group, "PostgreSQL 16 Documentation," 2024. [Online]. Available: https://www.postgresql.org/docs/16/</p>
+  <p>[2] The PostgreSQL Global Development Group, "JSON Types – jsonb Indexing," in <i>PostgreSQL 16 Documentation</i>, ch. 8.14. [Online]. Available: https://www.postgresql.org/docs/16/datatype-json.html</p>
+  <p>[3] E. F. Codd, "A relational model of data for large shared data banks," <i>Communications of the ACM</i>, vol. 13, no. 6, pp. 377–387, 1970.</p>
+  <p>[4] R. Elmasri and S. B. Navathe, <i>Fundamentals of Database Systems</i>, 7th ed. Boston, MA, USA: Pearson, 2016.</p>
+  <p>[5] L. Breiman, "Random forests," <i>Machine Learning</i>, vol. 45, no. 1, pp. 5–32, 2001.</p>
+  <p>[6] T. Cover and P. Hart, "Nearest neighbor pattern classification," <i>IEEE Transactions on Information Theory</i>, vol. 13, no. 1, pp. 21–27, 1967.</p>
+  <p>[7] D. W. Hosmer, S. Lemeshow, and R. X. Sturdivant, <i>Applied Logistic Regression</i>, 3rd ed. Hoboken, NJ, USA: Wiley, 2013.</p>
+  <p>[8] F. Pedregosa <i>et al.</i>, "Scikit-learn: Machine learning in Python," <i>Journal of Machine Learning Research</i>, vol. 12, pp. 2825–2830, 2011.</p>
+  <p>[9] W. Verbeke, K. Dejaeger, D. Martens, J. Hur, and B. Baesens, "New insights into churn prediction in the telecommunication sector: A profit driven data mining approach," <i>European Journal of Operational Research</i>, vol. 218, no. 1, pp. 211–229, 2012.</p>
+  <p>[10] BlastChar, "Telco Customer Churn – Focused customer retention programs," Kaggle, 2018. [Online]. Available: https://www.kaggle.com/datasets/blastchar/telco-customer-churn</p>
+  <p>[11] IBM, "Telco customer churn sample data," GitHub repository IBM/telco-customer-churn-on-icp4d. [Online]. Available: https://github.com/IBM/telco-customer-churn-on-icp4d</p>
+  <p>[12] W. McKinney, "Data structures for statistical computing in Python," in <i>Proc. 9th Python in Science Conf. (SciPy)</i>, 2010, pp. 56–61.</p>
+  <p>[13] Pallets Projects, "Flask Documentation (3.1.x)." [Online]. Available: https://flask.palletsprojects.com/</p>
+  <p>[14] F. Di Gregorio and D. Varrazzo, "Psycopg 2 Documentation." [Online]. Available: https://www.psycopg.org/docs/</p>
+  <p>[15] Docker Inc., "postgres – Docker Official Image." [Online]. Available: https://hub.docker.com/_/postgres</p>
+</section>
+
+<!-- ======================= APPENDIX ======================= -->
+<section class="chapter">
+  <h2>Appendix – Project Deliverables</h2>
+  <table>
+    <tr><th style="width:30%">Deliverable</th><th>Location</th></tr>
+    <tr><td>GitHub repository</td><td>https://github.com/&lt;username&gt;/churn-postgresql-ml</td></tr>
+    <tr><td>Medium article</td><td>https://medium.com/@&lt;username&gt;/&lt;article&gt;</td></tr>
+    <tr><td>Demo video</td><td>&lt;video link&gt;</td></tr>
+    <tr><td>Architecture diagram files</td><td>docs/architecture.svg, docs/architecture.png, docs/er_diagram.svg, docs/er_diagram.png</td></tr>
+    <tr><td>Database schema</td><td>db/schema.sql</td></tr>
+  </table>
+  <h3>Sample queries for verification</h3>
+  <pre>-- row counts per table
+SELECT relname, n_live_tup FROM pg_stat_user_tables ORDER BY relname;
+
+-- compare all training runs
+SELECT run_id, algorithm, accuracy, precision_score, recall, f1_score, roc_auc, is_active
+FROM model_runs ORDER BY run_id;
+
+-- churn rate by contract type (business insight from the database)
+SELECT ct.name, count(*), round(avg(cl.churned::int), 3) AS churn_rate
+FROM accounts a JOIN contract_types ct USING (contract_type_id)
+JOIN churn_labels cl USING (customer_id) GROUP BY ct.name;</pre>
+</section>
+
+</body>
+</html>

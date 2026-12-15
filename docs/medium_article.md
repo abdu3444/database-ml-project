@@ -44,16 +44,22 @@ with connection() as conn:
 ```
 
 Pre-processing is a scikit-learn `ColumnTransformer` (scaling plus one-hot encoding) inside a
-`Pipeline`. I compared Logistic Regression, Random Forest and kNN on a stratified 80/20 split:
+`Pipeline`. I compared Logistic Regression, Random Forest and kNN with 5-fold stratified
+cross-validation on the training split (80 %) and picked the one with the highest mean CV F1. Each
+model's decision threshold was tuned on its out-of-fold predictions, so the 20 % test split was
+used only once, at the end:
 
-| Model | Accuracy | Precision | Recall | F1 | ROC-AUC |
-|---|---|---|---|---|---|
-| Logistic Regression | 0.738 | 0.504 | 0.783 | 0.614 | 0.842 |
-| **Random Forest** | 0.755 | 0.526 | 0.781 | **0.629** | 0.841 |
-| kNN | 0.763 | 0.556 | 0.535 | 0.545 | 0.807 |
+| Model | CV F1 (5-fold) | Threshold | Accuracy | Precision | Recall | Test F1 | ROC-AUC |
+|---|---|---|---|---|---|---|---|
+| Logistic Regression | 0.629 ± 0.023 | 0.57 | 0.764 | 0.541 | 0.730 | 0.621 | 0.842 |
+| **Random Forest** | **0.634 ± 0.016** | 0.48 | 0.750 | 0.519 | 0.794 | 0.628 | 0.841 |
+| kNN | 0.576 ± 0.016 | 0.35 | 0.741 | 0.508 | 0.722 | 0.597 | 0.807 |
 
-kNN has the best *accuracy* but misses almost half of the churners. On imbalanced data, F1 and
-recall matter more than accuracy.
+Two lessons. Cross-validation showed that Random Forest and Logistic Regression are practically
+tied: the gap is smaller than one standard deviation, and a single 80/20 split can move F1 by about
+±0.03. Threshold tuning helped kNN most (test F1 0.545 → 0.597), because at 0.5 it missed almost
+half of the churners. Random Forest's best threshold was 0.48, almost the default, so its score did
+not change. On imbalanced data, F1 and recall matter more than accuracy.
 
 ## Step 3 — Write the results back
 
@@ -74,6 +80,27 @@ charts drawn in SVG) display the results. The "New prediction" form inserts a cu
 database, reads it back through the same view, scores it, and stores the prediction.
 
 ![Dashboard](../report/img/ui_dashboard.png)
+
+## Step 5 — Keep the model healthy
+
+A model learns from a snapshot. When prices or customers change, the data it sees drifts away from
+what it learned, and its accuracy can drop without anyone noticing. So the loop goes one step
+further, again only through the database:
+
+- A **health check** (`ml/monitor.py`) compares the customers added after training with the
+  training data: the Population Stability Index (PSI) for each feature and for the model score, F1
+  on new customers whose outcome is already known, and the model's age. The status
+  (OK / WARNING / RETRAIN) is stored in a `model_monitoring` table.
+- A **scheduled job** (`ml/retrain.py`, run nightly by Task Scheduler or cron) retrains when the
+  status is RETRAIN. The new model replaces the old one only if it scores at least as well on
+  customers that neither model has seen.
+
+To test it, I simulated 800 new customers paying 15 % more, mostly on month-to-month contracts. The
+check found a PSI of 1.14 on monthly charges (above 0.25 means a significant shift), the job
+retrained, and the new model (F1 0.540) beat the old one (0.526) on unseen customers and became
+active.
+
+![Model monitoring](../report/img/ui_monitoring.png)
 
 ## Does the data structure matter?
 
@@ -96,5 +123,9 @@ for reading a single entity by its key.
 - Keep the features in a view, so training and serving use the same definition.
 - Store predictions with the model version, so you get history and can audit each prediction.
 - Database constraints are a free data-quality check for ML.
+- Choose models with cross-validation, and treat the decision threshold as a tuned, stored
+  parameter instead of a constant.
+- Log model health in the database too, so drift checks and retraining decisions become queryable
+  history.
 
 Code, diagrams and setup instructions: **GitHub → https://github.com/abdu3444/database-ml-project**

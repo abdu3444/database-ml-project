@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>From Table to Prediction and Back: Integrating PostgreSQL with a Machine-Learning Churn Model</title>
 <meta name="author" content="Abdurrahman Gözen">
-<meta name="description" content="A two-way pipeline between PostgreSQL and a scikit-learn churn classifier: train from SQL, write predictions back, and compare relational vs JSONB structures.">
+<meta name="description" content="A two-way pipeline between PostgreSQL and a scikit-learn churn classifier: train from SQL with cross-validation, write predictions back, monitor drift, and compare relational vs JSONB structures.">
 <style>body{max-width:760px;margin:40px auto;padding:0 20px;font-family:Georgia,serif;line-height:1.6;color:#222}img{max-width:100%}pre{background:#f4f4f4;padding:12px;overflow-x:auto}</style>
 </head>
 <body>
@@ -29,19 +29,27 @@
 <p>A single view, <strong>v_customer_features</strong>, joins everything back into one row per customer. This view is the contract between the database and the model. Training and online scoring both use it, so the features cannot drift apart between the two.</p>
 <h3>Step 2 — Train from SQL</h3>
 <pre>with connection() as conn:<br>    df = read_df(conn, "SELECT ... FROM v_customer_features WHERE churned IS NOT NULL")</pre>
-<p>Pre-processing is a scikit-learn ColumnTransformer (scaling plus one-hot encoding) inside a Pipeline. I compared three models on a stratified 80/20 split:</p>
+<p>Pre-processing is a scikit-learn ColumnTransformer (scaling plus one-hot encoding) inside a Pipeline. I compared three models with 5-fold stratified cross-validation on the training split (80%) and picked the one with the highest mean CV F1. Each model's decision threshold was tuned on its out-of-fold predictions, so the 20% test split was used only once, at the end:</p>
 <ul>
-<li><strong>Logistic Regression</strong>: accuracy 0.738, precision 0.504, recall 0.783, F1 0.614, ROC-AUC 0.842</li>
-<li><strong>Random Forest (best F1)</strong>: accuracy 0.755, precision 0.526, recall 0.781, <strong>F1 0.629</strong>, ROC-AUC 0.841</li>
-<li><strong>kNN (k=25)</strong>: accuracy 0.763, precision 0.556, recall 0.535, F1 0.545, ROC-AUC 0.807</li>
+<li><strong>Logistic Regression</strong>: CV F1 0.629 ± 0.023, threshold 0.57. Test: accuracy 0.764, precision 0.541, recall 0.730, F1 0.621, ROC-AUC 0.842</li>
+<li><strong>Random Forest (selected)</strong>: CV F1 <strong>0.634 ± 0.016</strong>, threshold 0.48. Test: accuracy 0.750, precision 0.519, recall 0.794, F1 0.628, ROC-AUC 0.841</li>
+<li><strong>kNN (k=25)</strong>: CV F1 0.576 ± 0.016, threshold 0.35. Test: accuracy 0.741, precision 0.508, recall 0.722, F1 0.597, ROC-AUC 0.807</li>
 </ul>
-<p>kNN has the best accuracy but misses almost half of the churners. On imbalanced data, F1 and recall matter more than accuracy.</p>
+<p>Two lessons. Cross-validation showed that Random Forest and Logistic Regression are practically tied: the gap is smaller than one standard deviation, and a single 80/20 split can move F1 by about ±0.03. Threshold tuning helped kNN most (test F1 0.545 → 0.597), because at 0.5 it missed almost half of the churners. Random Forest's best threshold was 0.48, almost the default, so its score did not change. On imbalanced data, F1 and recall matter more than accuracy.</p>
 <h3>Step 3 — Write the results back</h3>
 <p>The best model's probability for every customer goes into the predictions table, together with a risk segment (Low / Medium / High) and the run_id of the model that produced it, in one transaction. The segments work in practice: <strong>56%</strong> of "High"-risk test customers actually churned, compared with <strong>6%</strong> of "Low"-risk ones. A retention team can now get its call list with plain SQL:</p>
 <pre>SELECT customer_id, churn_probability FROM v_latest_predictions<br>WHERE risk_segment = 'High' ORDER BY churn_probability DESC LIMIT 50;</pre>
 <h3>Step 4 — Show it</h3>
 <p>A Flask REST API and a dashboard built only with <strong>HTML, CSS and JavaScript</strong> (no frameworks, charts drawn in SVG) display the results. The "New prediction" form inserts a customer into the database, reads it back through the same view, scores it, and stores the prediction.</p>
 <img src="https://raw.githubusercontent.com/abdu3444/database-ml-project/main/report/img/ui_dashboard.png" alt="Dashboard">
+<h3>Step 5 — Keep the model healthy</h3>
+<p>A model learns from a snapshot. When prices or customers change, the data it sees drifts away from what it learned, and its accuracy can drop without anyone noticing. So the loop goes one step further, again only through the database:</p>
+<ul>
+<li>A <strong>health check</strong> (ml/monitor.py) compares the customers added after training with the training data: the Population Stability Index (PSI) for each feature and for the model score, F1 on new customers whose outcome is already known, and the model's age. The status (OK / WARNING / RETRAIN) is stored in a <strong>model_monitoring</strong> table.</li>
+<li>A <strong>scheduled job</strong> (ml/retrain.py, run nightly by Task Scheduler or cron) retrains when the status is RETRAIN. The new model replaces the old one only if it scores at least as well on customers that neither model has seen.</li>
+</ul>
+<p>To test it, I simulated 800 new customers paying 15% more, mostly on month-to-month contracts. The check found a PSI of 1.14 on monthly charges (above 0.25 means a significant shift), the job retrained, and the new model (F1 0.540) beat the old one (0.526) on unseen customers and became active.</p>
+<img src="https://raw.githubusercontent.com/abdu3444/database-ml-project/main/report/img/ui_monitoring.png" alt="Model monitoring">
 <h3>Does the data structure matter?</h3>
 <p>I also stored every customer as one JSONB document, the way MongoDB would, and benchmarked both structures:</p>
 <ul>
@@ -56,6 +64,8 @@
 <li>Keep the features in a view, so training and serving use the same definition.</li>
 <li>Store predictions with the model version, so you get history and can audit each prediction.</li>
 <li>Database constraints are a free data-quality check for ML.</li>
+<li>Choose models with cross-validation, and treat the decision threshold as a tuned, stored parameter instead of a constant.</li>
+<li>Log model health in the database too, so drift checks and retraining decisions become queryable history.</li>
 </ul>
 <p>Code, diagrams and setup instructions: <a href="https://github.com/abdu3444/database-ml-project">github.com/abdu3444/database-ml-project</a></p>
 

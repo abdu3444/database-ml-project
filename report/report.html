@@ -90,7 +90,7 @@
   Neighbours) with 5-fold stratified cross-validation and a tuned decision threshold, evaluates them on
   a held-out 20 % test split, and writes the metrics and 7,043 predictions back to PostgreSQL in one
   transaction. A monitoring job checks the active model for data drift (Population Stability Index)
-  and performance decay, logs every check in the database, and retrains it on a schedule when needed. A Flask REST API and a dashboard built only with HTML, CSS and
+  and performance decay, logs every check in the database, and retrains it on a schedule when needed. Dashboard aggregates are cached in trigger-invalidated materialized views. A Flask REST API and a dashboard built only with HTML, CSS and
   JavaScript display these results. The API can also score a <i>new</i> customer online: it inserts
   the customer into the database, reads the row back through the same view, and stores the new
   prediction. In addition, the relational structure was benchmarked against a JSONB document
@@ -118,7 +118,7 @@
   <div>2. System Architecture</div>
   <div class="l2">2.1 Components · 2.2 Data flow · 2.3 Protocols · 2.4 Deployment model</div>
   <div>3. Database Design</div>
-  <div class="l2">3.1 ER model · 3.2 Table structures and field types · 3.3 Normalisation · 3.4 Indexes and constraints · 3.5 Views · 3.6 ML output tables · 3.7 Design rationale</div>
+  <div class="l2">3.1 ER model · 3.2 Table structures and field types · 3.3 Normalisation · 3.4 Indexes and constraints · 3.5 Views · 3.6 ML output tables · 3.7 Design rationale · 3.8 Cache layer (materialized views)</div>
   <div>4. Machine Learning Pipeline and Results</div>
   <div class="l2">4.1 Data retrieval · 4.2 Pre-processing · 4.3 Algorithms · 4.4 Training and testing · 4.5 Performance · 4.6 Writing results back · 4.7 Displaying results · 4.8 Impact of the data structure · 4.9 Monitoring and scheduled retraining</div>
   <div>5. Implementation and Setup</div>
@@ -252,8 +252,11 @@
     <tr><td>Model artefacts</td><td>joblib files on disk</td>
         <td>Serialized scikit-learn pipelines (pre-processing and classifier). The file path is stored in <code>model_runs.model_path</code>.</td></tr>
   </table>
-  <p>No separate cache layer is used. PostgreSQL's shared buffers hold the whole working set (about
-  3 MB), and the API keeps the active model in memory after it first loads it.</p>
+  <p><b>Cache layer.</b> The dashboard aggregates are cached <b>inside PostgreSQL</b> as two materialized
+  views (<code>mv_dashboard_summary</code>, <code>mv_segment_stats</code>). Triggers mark the cache as
+  stale when the source tables change, and the API refreshes it on the next read (section 3.8). No
+  external cache server is needed. Besides this, PostgreSQL's shared buffers hold the whole working set
+  (about 3 MB), and the API keeps the active model in memory after it first loads it.</p>
 
   <h3>2.2 Data Flow</h3>
   <ol>
@@ -266,8 +269,8 @@
     <code>INSERT INTO predictions</code> (7,043 rows), in a single transaction. The previous model is
     deactivated in the same transaction.</li>
     <li><b>Serving (online):</b> browser → <code>GET /api/…</code> → Flask → <code>SELECT</code> on
-    <code>v_latest_predictions</code> / <code>model_runs</code> → JSON → rendered as tables and SVG
-    charts.</li>
+    <code>v_latest_predictions</code> / <code>model_runs</code>, or on the materialized-view cache for the
+    dashboard aggregates → JSON → rendered as tables and SVG charts.</li>
     <li><b>Online scoring (two-way):</b> browser form → <code>POST /api/predict</code> →
     <code>INSERT</code> customer, account and services → read back through
     <code>v_customer_features</code> → model → <code>INSERT INTO predictions</code>
@@ -424,6 +427,42 @@ LEFT JOIN churn_labels cl     ON cl.customer_id = c.customer_id;</pre>
     <li>Predictions are keyed by <code>run_id</code>, so model versions never overwrite each other.
     The history is preserved and the runs can be compared.</li>
   </ul>
+
+  <h3>3.8 Cache Layer: Materialized Views</h3>
+  <p>The dashboard's two aggregate queries (KPI summary and risk segments) scan all predictions of the
+  active model through <code>v_latest_predictions</code>, a 6-table join. Their result changes only when
+  data changes, so they are stored as <b>materialized views</b>, i.e. a cache kept inside the database:</p>
+  <table>
+    <tr><th>Object</th><th>Role</th></tr>
+    <tr><td><code>mv_dashboard_summary</code>, <code>mv_segment_stats</code></td><td>Materialized views holding the
+      pre-computed results (one row per active model / per risk segment), each with a unique index.</td></tr>
+    <tr><td><code>cache_state</code></td><td>One row per cache: <code>is_stale</code>, <code>invalidated_at</code>,
+      <code>refreshed_at</code>, <code>refresh_count</code>, <code>last_refresh_ms</code>.</td></tr>
+    <tr><td><code>invalidate_dashboard_cache()</code> + 4 triggers</td><td>Statement-level triggers on
+      <code>predictions</code>, <code>model_runs</code>, <code>customers</code> and <code>churn_labels</code>
+      (INSERT, UPDATE, DELETE, TRUNCATE) set <code>is_stale = TRUE</code>. This is cheap: one UPDATE per statement,
+      not per row.</td></tr>
+    <tr><td><code>refresh_dashboard_cache(force)</code></td><td>Called by the API before reading. It refreshes both
+      views <b>only if the cache is stale</b> (cache miss) and returns at once otherwise (cache hit). A row lock on
+      <code>cache_state</code> stops two requests from refreshing at the same time.</td></tr>
+  </table>
+  <p>This is a <b>refresh-on-read</b> strategy: writes stay fast because they only set a flag, and the
+  dashboard is never out of date, because a stale cache is rebuilt before it is read. Measured by
+  <code>db/benchmark_cache.py</code> (median of 25 runs):</p>
+  <table>
+    <tr><th>Measure</th><th class="num">Live query</th><th class="num">Materialized view</th></tr>
+    <tr><td>KPI summary, server execution time</td><td class="num">5.31 ms</td><td class="num">0.005 ms</td></tr>
+    <tr><td>Risk segments, server execution time</td><td class="num">12.58 ms</td><td class="num">0.007 ms</td></tr>
+    <tr><td>Both queries, round trip from Python</td><td class="num">16.93 ms</td><td class="num">0.24 ms</td></tr>
+    <tr><td>One cache refresh (both views)</td><td class="num" colspan="2">32.5 ms</td></tr>
+  </table>
+  <p>A cache hit makes the dashboard queries about <b>70 times faster</b> end to end. A refresh costs about
+  two live reads, so the cache pays off as soon as the dashboard is opened twice between data changes,
+  which is the normal case: data changes in batches (training, nightly retraining), while the dashboard is
+  read many times. The dashboard shows whether the last read was a cache hit and when the cache was
+  refreshed (Figure 3). An external cache such as Redis was not used: it would need its own server and
+  its own invalidation logic, while here PostgreSQL invalidates the cache in the same transaction as the
+  write that changes the data.</p>
 </section>
 
 <!-- ======================= 4. ML PIPELINE ======================= -->
@@ -586,7 +625,7 @@ LIMIT 50;                -- retention call list for the CRM team</pre>
   of 0.5.)</p>
   <figure>
     <img src="img/ui_dashboard.png" alt="Dashboard">
-    <figcaption>Figure 3 – Dashboard: KPIs, risk segments, confusion matrix, top features and the structure benchmark, all read from PostgreSQL.</figcaption>
+    <figcaption>Figure 3 – Dashboard: KPIs, risk segments, confusion matrix, top features, the structure benchmark and the cache benchmark, all read from PostgreSQL (aggregates from the materialized-view cache).</figcaption>
   </figure>
   <figure>
     <img src="img/ui_customers.png" alt="Customers">
@@ -771,7 +810,8 @@ python etl/load_data.py
   kNN                  CV F1=0.576±0.016  thr=0.35  test: acc=0.741 prec=0.508 rec=0.722 f1=0.597 auc=0.807
   best challenger by cross-validated F1: RandomForest
   wrote 7046 predictions (run_id=5, threshold=0.48) back to PostgreSQL
-python ml/benchmark.py          # writes docs/benchmark.json</pre>
+python ml/benchmark.py          # writes docs/benchmark.json
+python db/benchmark_cache.py    # cache benchmark, added to docs/benchmark.json</pre>
   <h4>Step 5 – Run the application</h4>
   <pre>python api/app.py               # open http://localhost:5000</pre>
   <h4>Step 6 – Monitoring and scheduled retraining</h4>
@@ -803,8 +843,8 @@ python ml/simulate_new_data.py --clear       # remove simulated data, restore th
   <h3>5.5 API Reference</h3>
   <table>
     <tr><th>Method / path</th><th>Description</th><th>Main SQL source</th></tr>
-    <tr><td>GET /api/summary</td><td>KPIs of the active model</td><td>model_runs ⋈ predictions</td></tr>
-    <tr><td>GET /api/segments</td><td>Customers, avg. probability and actual churn per segment</td><td>v_latest_predictions</td></tr>
+    <tr><td>GET /api/summary</td><td>KPIs of the active model and cache status</td><td>mv_dashboard_summary (cache)</td></tr>
+    <tr><td>GET /api/segments</td><td>Customers, avg. probability and actual churn per segment</td><td>mv_segment_stats (cache)</td></tr>
     <tr><td>GET /api/predictions?segment=&amp;contract=&amp;q=&amp;limit=&amp;offset=</td><td>Filtered, paginated prediction list</td><td>v_latest_predictions</td></tr>
     <tr><td>GET /api/customers/&lt;id&gt;</td><td>Profile and prediction history</td><td>v_customer_features, predictions</td></tr>
     <tr><td>GET /api/model-runs</td><td>All training runs with metrics</td><td>model_runs</td></tr>
@@ -841,6 +881,8 @@ python ml/simulate_new_data.py --clear       # remove simulated data, restore th
     for both training and serving, which prevents training/serving skew.</li>
     <li><b>Data integrity:</b> foreign keys, CHECK constraints, a partial unique index (one active
     model) and transactional write-back.</li>
+    <li><b>Cache inside the database:</b> dashboard aggregates are served from materialized views
+    that triggers invalidate and the API refreshes on read: about 70 times faster, never out of date.</li>
     <li><b>Traceability:</b> every prediction references the model run that produced it, and the
     run history with metrics and hyper-parameters can be queried with SQL.</li>
     <li><b>Simple, portable client:</b> pure HTML, CSS and JavaScript with no build step and no
@@ -900,7 +942,7 @@ python ml/simulate_new_data.py --clear       # remove simulated data, restore th
     <li><b>Training:</b> stream batches with server-side cursors instead of loading all rows into
     memory, or train on a sample. The model file can be moved to object storage.</li>
     <li><b>API:</b> it is stateless apart from the cached model, so it can be scaled horizontally
-    behind a load balancer, with Redis as an optional cache for dashboard aggregates.</li>
+    behind a load balancer. The dashboard aggregates are already cached in materialized views; with many API servers, <code>REFRESH MATERIALIZED VIEW CONCURRENTLY</code> would let reads continue during a refresh.</li>
   </ul>
   <p>The architecture (an operational database, a batch scoring job, and a score table consumed by
   applications) is the same as in production churn systems. With the hardening listed in 6.4 it

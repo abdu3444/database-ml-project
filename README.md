@@ -11,7 +11,8 @@ database**. A plain **HTML / CSS / JavaScript** dashboard shows the results thro
 
 ```
 ├── data/Telco-Customer-Churn.csv   Kaggle / IBM dataset (used ONCE by the ETL step)
-├── db/schema.sql                   tables, constraints, indexes, views
+├── db/schema.sql                   tables, constraints, indexes, views, materialized-view cache
+├── db/benchmark_cache.py           live query vs materialized-view cache benchmark
 ├── db/setup_db.py                  creates role + database + schema (local install)
 ├── docker-compose.yml              optional: PostgreSQL 16 in Docker
 ├── common/db.py                    connection helper (reads .env)
@@ -70,6 +71,7 @@ python db/setup_db.py --superuser postgres --superpassword <your-postgres-passwo
 python etl/load_data.py      # 7,043 customers → PostgreSQL
 python ml/train.py           # trains 3 models, writes model_runs + predictions
 python ml/benchmark.py       # relational vs JSONB timing → docs/benchmark.json
+python db/benchmark_cache.py # dashboard cache timing → docs/benchmark.json
 ```
 
 ### 4. Run the application
@@ -104,6 +106,20 @@ decision threshold is the one that maximises F1 on out-of-fold predictions. The 
 | kNN (k=25)          | 0.576 ± 0.016   | 0.35      | 0.741    | 0.508     | 0.722  | 0.597   | 0.807   |
 
 Test F1 at the default threshold 0.5 was 0.614 / 0.629 / 0.545: tuning helped kNN most.
+
+### Cache layer (materialized views)
+
+The dashboard aggregates (`/api/summary`, `/api/segments`) are served from two materialized views,
+`mv_dashboard_summary` and `mv_segment_stats`. Statement-level triggers on `predictions`, `model_runs`,
+`customers` and `churn_labels` mark the cache as stale (`cache_state`), and the API calls
+`refresh_dashboard_cache()` before reading, which refreshes the views only when they are stale.
+
+| Measure (median of 25)            | Live query | Materialized view |
+|-----------------------------------|-----------:|------------------:|
+| KPI summary, server time          | 5.31 ms    | 0.005 ms          |
+| Risk segments, server time        | 12.58 ms   | 0.007 ms          |
+| Both, round trip from Python      | 16.93 ms   | 0.24 ms (~70×)    |
+| One refresh (both views)          | 32.5 ms    |                   |
 
 ## Useful SQL
 

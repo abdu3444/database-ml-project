@@ -2,9 +2,9 @@
 REST API (Flask) - sits between the HTML/CSS/JS client and PostgreSQL.
 
 Endpoints
-  GET  /api/summary                 KPIs of the active model
+  GET  /api/summary                 KPIs of the active model (from the materialized-view cache)
   GET  /api/model-runs              all training runs + metrics (model_runs)
-  GET  /api/segments                customer count / churn rate per risk segment
+  GET  /api/segments                customer count / churn rate per risk segment (cached)
   GET  /api/predictions             paginated, filterable prediction list
   GET  /api/customers/<id>          full customer profile + prediction history
   GET  /api/lookups                 contract / payment / internet values for forms
@@ -28,6 +28,7 @@ from pathlib import Path
 import joblib
 from flask import Flask, jsonify, request, send_from_directory
 from flask.json.provider import DefaultJSONProvider
+from psycopg2.extras import RealDictCursor
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from common.db import ROOT, connection, fetch_all, fetch_one, read_df  # noqa: E402
@@ -73,21 +74,27 @@ def static_files(path):
 
 
 # ------------------------------------------------------------------ API
+def read_cache(sql):
+    """Cache layer: refresh the materialized views only if a trigger marked them
+    stale, then read the cached rows. Returns (rows, cache metadata)."""
+    with connection() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+        cur.execute("SELECT refresh_dashboard_cache() AS refreshed")
+        refreshed = cur.fetchone()["refreshed"]
+        cur.execute(sql)
+        rows = cur.fetchall()
+        cur.execute("SELECT refreshed_at, last_refresh_ms, refresh_count FROM cache_state "
+                    "WHERE cache_name = 'dashboard'")
+        meta = dict(cur.fetchone())
+    meta["hit"] = not refreshed
+    return rows, meta
+
+
 @app.get("/api/summary")
 def summary():
-    row = fetch_one("""
-        SELECT mr.run_id, mr.algorithm, mr.accuracy, mr.precision_score, mr.recall,
-               mr.f1_score, mr.roc_auc, mr.trained_at, mr.decision_threshold, mr.cv_scores,
-               (SELECT count(*) FROM customers)                          AS total_customers,
-               (SELECT count(*) FROM churn_labels WHERE churned)         AS actual_churned,
-               count(p.*)                                                AS scored,
-               count(*) FILTER (WHERE p.risk_segment = 'High')           AS high_risk,
-               round(avg(p.churn_probability)::numeric, 4)               AS avg_probability
-        FROM model_runs mr
-        LEFT JOIN predictions p ON p.run_id = mr.run_id
-        WHERE mr.is_active
-        GROUP BY mr.run_id""")
-    return jsonify(row or {})
+    rows, meta = read_cache("SELECT * FROM mv_dashboard_summary")
+    row = dict(rows[0]) if rows else {}
+    row["cache"] = meta
+    return jsonify(row)
 
 
 @app.get("/api/model-runs")
@@ -102,15 +109,10 @@ def model_runs():
 
 @app.get("/api/segments")
 def segments():
-    return jsonify(fetch_all("""
-        SELECT risk_segment,
-               count(*)                                          AS customers,
-               round(avg(churn_probability)::numeric, 4)         AS avg_probability,
-               round(avg(monthly_charges)::numeric, 2)           AS avg_monthly_charges,
-               round(avg(CASE WHEN actual_churn THEN 1 ELSE 0 END)::numeric, 4) AS actual_churn_rate
-        FROM v_latest_predictions
-        GROUP BY risk_segment
-        ORDER BY CASE risk_segment WHEN 'High' THEN 1 WHEN 'Medium' THEN 2 ELSE 3 END"""))
+    rows, _ = read_cache("""
+        SELECT * FROM mv_segment_stats
+        ORDER BY CASE risk_segment WHEN 'High' THEN 1 WHEN 'Medium' THEN 2 ELSE 3 END""")
+    return jsonify(rows)
 
 
 @app.get("/api/predictions")

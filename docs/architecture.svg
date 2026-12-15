@@ -70,6 +70,9 @@
   <text x="380" y="565" class="s">model_monitoring (PSI drift, F1, status, action)</text>
   <text x="380" y="590" class="s" font-weight="700">Benchmark</text>
   <text x="380" y="607" class="s">customer_documents (JSONB + GIN index)</text>
+  <text x="380" y="632" class="s" font-weight="700">Cache layer</text>
+  <text x="380" y="649" class="s">mv_dashboard_summary · mv_segment_stats (materialized views)</text>
+  <text x="380" y="665" class="s">triggers mark stale · refreshed on next read · cache_state</text>
 
   <!-- ETL -->
   <rect class="box" x="50" y="360" width="230" height="110" rx="10"/>

@@ -129,6 +129,13 @@ async function loadDashboard() {
     color: SEG_COLORS[g.risk_segment],
     text: `${g.customers} · actual churn ${pct(g.actual_churn_rate, 0)}`,
   })), { labelW: 90, valueW: 175 });
+  if (s.cache) {
+    const c = s.cache;
+    $("#cache-info").innerHTML = `Served from materialized views
+      (<code>mv_dashboard_summary</code>, <code>mv_segment_stats</code>) ·
+      ${c.hit ? "cache hit" : "cache refreshed now"} · last refresh
+      ${new Date(c.refreshed_at).toLocaleTimeString()} (${fmt(c.last_refresh_ms, 1)} ms, #${c.refresh_count})`;
+  }
 
   const active = runs.find((r) => r.is_active);
   const [[tn, fp], [fn, tp]] = active.confusion_matrix;
@@ -164,7 +171,21 @@ async function loadDashboard() {
           <tr><td>Storage size</td><td>${esc(bench.storage_size.relational)}</td><td>${esc(bench.storage_size.document)}</td></tr>
           <tr><td>Random Forest F1</td><td>${bench.model_f1_random_forest.relational}</td><td>${bench.model_f1_random_forest.document}</td></tr>
         </tbody>
-      </table>`;
+      </table>
+      ${bench.dashboard_cache ? `
+      <h3 class="sub-h">Dashboard cache – live query vs materialized view</h3>
+      <table>
+        <thead><tr><th>Measure</th><th>Live</th><th>Cached</th></tr></thead>
+        <tbody>
+          <tr><td>KPI summary (server)</td><td class="num">${fmt(bench.dashboard_cache.summary_live_ms, 2)} ms</td>
+              <td class="num">${fmt(bench.dashboard_cache.summary_cached_ms, 3)} ms</td></tr>
+          <tr><td>Risk segments (server)</td><td class="num">${fmt(bench.dashboard_cache.segments_live_ms, 2)} ms</td>
+              <td class="num">${fmt(bench.dashboard_cache.segments_cached_ms, 3)} ms</td></tr>
+          <tr><td>Both, round trip from Python</td><td class="num">${fmt(bench.dashboard_cache.roundtrip_live_ms, 2)} ms</td>
+              <td class="num">${fmt(bench.dashboard_cache.roundtrip_cached_ms, 2)} ms</td></tr>
+          <tr><td>One cache refresh</td><td colspan="2" class="num">${fmt(bench.dashboard_cache.refresh_ms, 1)} ms</td></tr>
+        </tbody>
+      </table>` : ""}`;
   } else {
     $("#benchmark").innerHTML = `<p class="hint">Run <code>python ml/benchmark.py</code> to fill this panel.</p>`;
   }

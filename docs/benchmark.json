@@ -18,5 +18,19 @@
   "model_f1_random_forest": {
     "relational": 0.6404,
     "document": 0.6404
+  },
+  "dashboard_cache": {
+    "summary_live_ms": 5.311,
+    "summary_cached_ms": 0.005,
+    "segments_live_ms": 12.576,
+    "segments_cached_ms": 0.007,
+    "roundtrip_live_ms": 16.926,
+    "roundtrip_cached_ms": 0.241,
+    "refresh_ms": 32.48,
+    "dashboard_live_ms": 17.887,
+    "dashboard_cached_ms": 0.012,
+    "speedup": 1490.6,
+    "roundtrip_speedup": 70.2,
+    "runs": 25
   }
 }

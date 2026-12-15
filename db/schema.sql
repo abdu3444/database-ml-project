@@ -191,3 +191,89 @@ CREATE TABLE IF NOT EXISTS customer_documents (
     doc         JSONB NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_customer_documents_gin ON customer_documents USING GIN (doc);
+
+-- ---------- Cache layer: materialized views for the dashboard -----------
+-- The dashboard's KPI and segment queries aggregate every prediction of the
+-- active model through two views and a 6-way join. Their results only change
+-- when data changes, so they are stored as materialized views (a cache inside
+-- the database). Statement-level triggers mark the cache as stale whenever the
+-- underlying tables change; the API calls refresh_dashboard_cache() before
+-- reading, which refreshes the views only if they are stale.
+
+CREATE TABLE IF NOT EXISTS cache_state (
+    cache_name      VARCHAR(40) PRIMARY KEY,
+    is_stale        BOOLEAN     NOT NULL DEFAULT TRUE,
+    invalidated_at  TIMESTAMPTZ,
+    refreshed_at    TIMESTAMPTZ,
+    refresh_count   INTEGER     NOT NULL DEFAULT 0,
+    last_refresh_ms NUMERIC(10,2)
+);
+INSERT INTO cache_state (cache_name) VALUES ('dashboard') ON CONFLICT DO NOTHING;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS mv_dashboard_summary AS
+SELECT mr.run_id, mr.algorithm, mr.accuracy, mr.precision_score, mr.recall,
+       mr.f1_score, mr.roc_auc, mr.trained_at, mr.decision_threshold, mr.cv_scores,
+       (SELECT count(*) FROM customers)                    AS total_customers,
+       (SELECT count(*) FROM churn_labels WHERE churned)   AS actual_churned,
+       count(p.*)                                          AS scored,
+       count(*) FILTER (WHERE p.risk_segment = 'High')     AS high_risk,
+       round(avg(p.churn_probability)::numeric, 4)         AS avg_probability
+FROM model_runs mr
+LEFT JOIN predictions p ON p.run_id = mr.run_id
+WHERE mr.is_active
+GROUP BY mr.run_id;
+CREATE UNIQUE INDEX IF NOT EXISTS ux_mv_dashboard_summary ON mv_dashboard_summary (run_id);
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS mv_segment_stats AS
+SELECT risk_segment,
+       count(*)                                                         AS customers,
+       round(avg(churn_probability)::numeric, 4)                        AS avg_probability,
+       round(avg(monthly_charges)::numeric, 2)                          AS avg_monthly_charges,
+       round(avg(CASE WHEN actual_churn THEN 1 ELSE 0 END)::numeric, 4) AS actual_churn_rate
+FROM v_latest_predictions
+GROUP BY risk_segment;
+CREATE UNIQUE INDEX IF NOT EXISTS ux_mv_segment_stats ON mv_segment_stats (risk_segment);
+
+-- Invalidation: any change to the source tables marks the cache as stale
+CREATE OR REPLACE FUNCTION invalidate_dashboard_cache() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE cache_state SET is_stale = TRUE, invalidated_at = now()
+    WHERE cache_name = 'dashboard' AND NOT is_stale;
+    RETURN NULL;
+END $$;
+
+CREATE OR REPLACE TRIGGER trg_cache_predictions
+    AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON predictions
+    FOR EACH STATEMENT EXECUTE FUNCTION invalidate_dashboard_cache();
+CREATE OR REPLACE TRIGGER trg_cache_model_runs
+    AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON model_runs
+    FOR EACH STATEMENT EXECUTE FUNCTION invalidate_dashboard_cache();
+CREATE OR REPLACE TRIGGER trg_cache_customers
+    AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON customers
+    FOR EACH STATEMENT EXECUTE FUNCTION invalidate_dashboard_cache();
+CREATE OR REPLACE TRIGGER trg_cache_churn_labels
+    AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON churn_labels
+    FOR EACH STATEMENT EXECUTE FUNCTION invalidate_dashboard_cache();
+
+-- Refresh on read: refresh only if stale (or when forced). The row lock on
+-- cache_state makes concurrent requests wait instead of refreshing twice.
+CREATE OR REPLACE FUNCTION refresh_dashboard_cache(force BOOLEAN DEFAULT FALSE)
+RETURNS BOOLEAN LANGUAGE plpgsql AS $$
+DECLARE
+    stale BOOLEAN;
+    t0    TIMESTAMPTZ;
+BEGIN
+    SELECT is_stale INTO stale FROM cache_state WHERE cache_name = 'dashboard' FOR UPDATE;
+    IF NOT stale AND NOT force THEN
+        RETURN FALSE;                       -- cache hit
+    END IF;
+    t0 := clock_timestamp();
+    REFRESH MATERIALIZED VIEW mv_dashboard_summary;
+    REFRESH MATERIALIZED VIEW mv_segment_stats;
+    UPDATE cache_state
+    SET is_stale = FALSE, refreshed_at = now(), refresh_count = refresh_count + 1,
+        last_refresh_ms = round((extract(epoch FROM clock_timestamp() - t0) * 1000)::numeric, 2)
+    WHERE cache_name = 'dashboard';
+    RETURN TRUE;                            -- cache miss, refreshed
+END $$;

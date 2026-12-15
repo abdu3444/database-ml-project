@@ -28,28 +28,28 @@
 <img src="https://raw.githubusercontent.com/abdu3444/database-ml-project/main/docs/er_diagram.png" alt="ER diagram">
 <p>A single view, <strong>v_customer_features</strong>, joins everything back into one row per customer. This view is the contract between the database and the model. Training and online scoring both use it, so the features cannot drift apart between the two.</p>
 <h3>Step 2 — Train from SQL</h3>
-<pre>with connection() as conn:
-    df = read_df(conn, "SELECT ... FROM v_customer_features WHERE churned IS NOT NULL")</pre>
+<pre>with connection() as conn:<br>    df = read_df(conn, "SELECT ... FROM v_customer_features WHERE churned IS NOT NULL")</pre>
 <p>Pre-processing is a scikit-learn ColumnTransformer (scaling plus one-hot encoding) inside a Pipeline. I compared three models on a stratified 80/20 split:</p>
-<pre>Model                Accuracy  Precision  Recall  F1     ROC-AUC
-Logistic Regression  0.738     0.504      0.783   0.614  0.842
-Random Forest        0.755     0.526      0.781   0.629  0.841   ← best F1
-kNN (k=25)           0.763     0.556      0.535   0.545  0.807</pre>
+<ul>
+<li><strong>Logistic Regression</strong>: accuracy 0.738, precision 0.504, recall 0.783, F1 0.614, ROC-AUC 0.842</li>
+<li><strong>Random Forest (best F1)</strong>: accuracy 0.755, precision 0.526, recall 0.781, <strong>F1 0.629</strong>, ROC-AUC 0.841</li>
+<li><strong>kNN (k=25)</strong>: accuracy 0.763, precision 0.556, recall 0.535, F1 0.545, ROC-AUC 0.807</li>
+</ul>
 <p>kNN has the best accuracy but misses almost half of the churners. On imbalanced data, F1 and recall matter more than accuracy.</p>
 <h3>Step 3 — Write the results back</h3>
 <p>The best model's probability for every customer goes into the predictions table, together with a risk segment (Low / Medium / High) and the run_id of the model that produced it, in one transaction. The segments work in practice: <strong>56%</strong> of "High"-risk test customers actually churned, compared with <strong>6%</strong> of "Low"-risk ones. A retention team can now get its call list with plain SQL:</p>
-<pre>SELECT customer_id, churn_probability FROM v_latest_predictions
-WHERE risk_segment = 'High' ORDER BY churn_probability DESC LIMIT 50;</pre>
+<pre>SELECT customer_id, churn_probability FROM v_latest_predictions<br>WHERE risk_segment = 'High' ORDER BY churn_probability DESC LIMIT 50;</pre>
 <h3>Step 4 — Show it</h3>
 <p>A Flask REST API and a dashboard built only with <strong>HTML, CSS and JavaScript</strong> (no frameworks, charts drawn in SVG) display the results. The "New prediction" form inserts a customer into the database, reads it back through the same view, scores it, and stores the prediction.</p>
 <img src="https://raw.githubusercontent.com/abdu3444/database-ml-project/main/report/img/ui_dashboard.png" alt="Dashboard">
 <h3>Does the data structure matter?</h3>
 <p>I also stored every customer as one JSONB document, the way MongoDB would, and benchmarked both structures:</p>
-<pre>                      Relational   JSONB document
-Extract all features  25 ms        36 ms
-Lookup one customer   0.75 ms      0.11 ms
-Storage               3.3 MB       10.1 MB
-Model F1              0.640        0.640</pre>
+<ul>
+<li><strong>Extract all features:</strong> relational 25 ms, JSONB document 36 ms</li>
+<li><strong>Look up one customer:</strong> relational 0.75 ms, JSONB document 0.11 ms</li>
+<li><strong>Storage:</strong> relational 3.3 MB, JSONB document 10.1 MB</li>
+<li><strong>Model F1:</strong> 0.640 with both</li>
+</ul>
 <p>Model quality was identical. The structure affects processing time and storage only. For bulk training reads, the normalised design was faster and three times smaller. Documents were better for reading a single entity by its key.</p>
 <h3>Takeaways</h3>
 <ul>

@@ -17,7 +17,10 @@ database**. A plain **HTML / CSS / JavaScript** dashboard shows the results thro
 ├── common/db.py                    connection helper (reads .env)
 ├── etl/load_data.py                CSV → normalised tables (+ JSONB copy for benchmark)
 ├── ml/features.py                  feature SQL + preprocessing pipeline
-├── ml/train.py                     DB → train/test → metrics → model_runs + predictions
+├── ml/train.py                     DB → 5-fold CV + threshold tuning → test → model_runs + predictions
+├── ml/monitor.py                   health check: PSI data drift, F1 on new labels, model age
+├── ml/retrain.py                   scheduled job: check → retrain → champion/challenger
+├── ml/simulate_new_data.py         drift simulation for demos (--clear removes it)
 ├── ml/benchmark.py                 relational vs JSONB document benchmark
 ├── api/app.py                      Flask REST API + static file server
 ├── frontend/                       index.html · style.css · app.js (no libraries)
@@ -74,13 +77,33 @@ python ml/benchmark.py       # relational vs JSONB timing → docs/benchmark.jso
 python api/app.py            # http://localhost:5000
 ```
 
-## Results (test set: 1,409 customers)
+### 5. Monitoring and scheduled retraining
+```powershell
+python ml/monitor.py         # one health check → model_monitoring table
+python ml/retrain.py         # the scheduled job: retrains only if the check says RETRAIN
+python ml/retrain.py --force # retrain now
+# run it every night at 03:00 (Windows Task Scheduler)
+schtasks /Create /SC DAILY /ST 03:00 /TN ChurnRetrain /TR "<project>\.venv\Scripts\python.exe <project>\ml\retrain.py"
+```
+Drift demo: `python ml/simulate_new_data.py --n 800 --drift`, then `python ml/retrain.py`
+(or the **Run scheduled job** button in the Models tab). `python ml/simulate_new_data.py --clear`
+removes the simulated customers and the models trained on them.
 
-| Model               | Accuracy | Precision | Recall | F1    | ROC-AUC |
-|---------------------|----------|-----------|--------|-------|---------|
-| Logistic Regression | 0.738    | 0.504     | 0.783  | 0.614 | 0.842   |
-| **Random Forest**   | 0.755    | 0.526     | 0.781  | **0.629** | 0.841 |
-| kNN (k=25)          | 0.763    | 0.556     | 0.535  | 0.545 | 0.807   |
+An existing database is upgraded by running `db/schema.sql` again (all statements are idempotent).
+
+## Results
+
+Model selection uses 5-fold stratified cross-validation on the training split; each model's
+decision threshold is the one that maximises F1 on out-of-fold predictions. The test split
+(1,409 customers) is used once, at the end.
+
+| Model               | CV F1 (5-fold)  | Threshold | Accuracy | Precision | Recall | Test F1 | ROC-AUC |
+|---------------------|-----------------|-----------|----------|-----------|--------|---------|---------|
+| Logistic Regression | 0.629 ± 0.023   | 0.57      | 0.764    | 0.541     | 0.730  | 0.621   | 0.842   |
+| **Random Forest**   | **0.634 ± 0.016** | 0.48    | 0.750    | 0.519     | 0.794  | **0.628** | 0.841 |
+| kNN (k=25)          | 0.576 ± 0.016   | 0.35      | 0.741    | 0.508     | 0.722  | 0.597   | 0.807   |
+
+Test F1 at the default threshold 0.5 was 0.614 / 0.629 / 0.545: tuning helped kNN most.
 
 ## Useful SQL
 
@@ -93,6 +116,9 @@ ORDER BY churn_probability DESC LIMIT 20;
 -- compare training runs
 SELECT run_id, algorithm, accuracy, precision_score, recall, f1_score, roc_auc, is_active
 FROM model_runs ORDER BY run_id;
+
+-- model health history
+SELECT check_id, run_id, current_rows, max_psi, current_f1, status, action FROM model_monitoring;
 ```
 
 Medium article: https://medium.com/@abdurrahman.gzn3444/from-table-to-prediction-and-back-integrating-postgresql-with-a-machine-learning-churn-model-cb93106fecd3

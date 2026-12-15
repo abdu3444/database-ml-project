@@ -87,23 +87,26 @@
   <p><b>Mechanism examined.</b> The pipeline works in four steps. The training job queries the view
   with SQL (no CSV export). It then cleans and normalises the data (imputation, standard scaling,
   one-hot encoding), trains three algorithms (Logistic Regression, Random Forest and k-Nearest
-  Neighbours) on a stratified 80/20 split, and writes the metrics and 7,043 predictions back to
-  PostgreSQL in one transaction. A Flask REST API and a dashboard built only with HTML, CSS and
+  Neighbours) with 5-fold stratified cross-validation and a tuned decision threshold, evaluates them on
+  a held-out 20 % test split, and writes the metrics and 7,043 predictions back to PostgreSQL in one
+  transaction. A monitoring job checks the active model for data drift (Population Stability Index)
+  and performance decay, logs every check in the database, and retrains it on a schedule when needed. A Flask REST API and a dashboard built only with HTML, CSS and
   JavaScript display these results. The API can also score a <i>new</i> customer online: it inserts
   the customer into the database, reads the row back through the same view, and stores the new
   prediction. In addition, the relational structure was benchmarked against a JSONB document
   structure holding the same data.</p>
-  <p><b>Key findings.</b> Random Forest gave the best F1-score (<b>0.629</b>). On the 1,409-customer
-  test set it reached recall 0.781, precision 0.526, accuracy 0.755 and ROC-AUC 0.841. It detected
-  292 of the 374 churners. The risk segments written back to the database separate customers
+  <p><b>Key findings.</b> Random Forest gave the best cross-validated F1-score (<b>0.634 ± 0.016</b>).
+  On the 1,409-customer test set, at its tuned threshold of 0.48, it reached F1 0.628, recall 0.794,
+  precision 0.519 and ROC-AUC 0.841, detecting 297 of the 374 churners. The risk segments written back to the database separate customers
   clearly: 56.2 % of "High"-risk test customers actually churned, compared with 5.6 % of "Low"-risk
   ones. Contract type and tenure were the strongest predictors. The relational structure extracted
   the full feature set about 30 % faster than the JSONB document structure (25.1 ms vs 36.1 ms) and
   used about one third of the storage (3.3 MB vs 10.1 MB). The model was identical with either
   source (F1 = 0.640 in both cases). The data structure therefore affects processing cost, not
-  model quality.</p>
+  model quality. In a simulated drift scenario the monitor flagged a significant shift (PSI 1.14),
+  and the retrained model replaced the old one only after beating it on unseen customers.</p>
   <p class="keywords"><b>Keywords:</b> PostgreSQL, relational database, normalisation, machine learning
-  integration, customer churn, Random Forest, classification, REST API, JSONB.</p>
+  integration, customer churn, Random Forest, cross-validation, model monitoring, data drift, REST API, JSONB.</p>
 </section>
 
 <!-- ======================= TOC ======================= -->
@@ -117,7 +120,7 @@
   <div>3. Database Design</div>
   <div class="l2">3.1 ER model · 3.2 Table structures and field types · 3.3 Normalisation · 3.4 Indexes and constraints · 3.5 Views · 3.6 ML output tables · 3.7 Design rationale</div>
   <div>4. Machine Learning Pipeline and Results</div>
-  <div class="l2">4.1 Data retrieval · 4.2 Pre-processing · 4.3 Algorithms · 4.4 Training and testing · 4.5 Performance · 4.6 Writing results back · 4.7 Displaying results · 4.8 Impact of the data structure</div>
+  <div class="l2">4.1 Data retrieval · 4.2 Pre-processing · 4.3 Algorithms · 4.4 Training and testing · 4.5 Performance · 4.6 Writing results back · 4.7 Displaying results · 4.8 Impact of the data structure · 4.9 Monitoring and scheduled retraining</div>
   <div>5. Implementation and Setup</div>
   <div class="l2">5.1 Software and versions · 5.2 Project structure · 5.3 Step-by-step installation · 5.4 Configuration · 5.5 API reference</div>
   <div>6. Conclusion and Evaluation</div>
@@ -223,7 +226,8 @@
 <section class="chapter">
   <h2>2. System Architecture</h2>
   <p>The application has a three-tier architecture: a web client, an application/API tier, and a
-  data tier. Two batch processes, the ETL loader and the ML training job, sit beside them. Figure 1
+  data tier. Three batch processes, the ETL loader, the ML training job and the monitoring /
+  retraining job, sit beside them. Figure 1
   shows the components and how they communicate.</p>
   <figure>
     <img src="../docs/architecture.png" alt="System architecture diagram">
@@ -242,7 +246,9 @@
     <tr><td>ETL loader</td><td>pandas, psycopg2 <code>execute_values</code></td>
         <td>One-time import of the Kaggle CSV into the normalised tables. Also builds the JSONB copy used for the benchmark.</td></tr>
     <tr><td>ML training job</td><td>scikit-learn 1.10, joblib</td>
-        <td>Queries the feature view, pre-processes, trains and evaluates 3 models, and writes <code>model_runs</code> and <code>predictions</code> back.</td></tr>
+        <td>Queries the feature view, pre-processes, cross-validates (5 folds), tunes the decision threshold, evaluates 3 models on the test split, and writes <code>model_runs</code> and <code>predictions</code> back.</td></tr>
+    <tr><td>Monitoring and retraining job</td><td>Python, numpy, scikit-learn; Windows Task Scheduler / cron</td>
+        <td><code>ml/monitor.py</code> compares new customers with the training data (PSI drift, F1 on new outcomes, model age) and logs the result in <code>model_monitoring</code>. <code>ml/retrain.py</code> retrains when the status is RETRAIN and promotes the new model only if it is at least as good (champion/challenger).</td></tr>
     <tr><td>Model artefacts</td><td>joblib files on disk</td>
         <td>Serialized scikit-learn pipelines (pre-processing and classifier). The file path is stored in <code>model_runs.model_path</code>.</td></tr>
   </table>
@@ -266,6 +272,10 @@
     <code>INSERT</code> customer, account and services → read back through
     <code>v_customer_features</code> → model → <code>INSERT INTO predictions</code>
     (<code>data_split = 'live'</code>) → JSON response.</li>
+    <li><b>Monitoring and retraining (scheduled, two-way):</b> ④ <code>SELECT</code> the training
+    customers and the customers added since training → PSI per feature, F1 on new outcomes, model age →
+    ⑤ <code>INSERT INTO model_monitoring</code> → ⑥ if the status is RETRAIN, the training job runs
+    again on the current data and the better model becomes active.</li>
   </ol>
 
   <h3>2.3 Protocols</h3>
@@ -277,7 +287,9 @@
     authentication. All queries that take user input are parameterised, which prevents SQL
     injection.</li>
     <li><b>Training job ↔ API:</b> no direct communication. They are decoupled through the database
-    (the <code>is_active</code> flag) and the model file.</li>
+    (the <code>is_active</code> flag) and the model file. After a retraining, the API picks up the
+    new active model at the next request. The API can also start the same monitoring / retraining
+    job on demand (<code>POST /api/monitoring/check</code>, <code>POST /api/retrain</code>).</li>
   </ul>
 
   <h3>2.4 Deployment Model</h3>
@@ -302,8 +314,8 @@
   Demographics stay in <code>customers</code>. The commercial contract goes to <code>accounts</code>
   (1:1) and the subscribed services to <code>services</code> (1:1). The ground-truth label goes to
   <code>churn_labels</code> (1:0..1), because new customers have no label yet. Three lookup tables
-  hold the closed vocabularies. Two ML tables store model outputs: one training run has N
-  predictions, and one customer can have N predictions over time.</p>
+  hold the closed vocabularies. Three ML tables store model outputs: one training run has N
+  predictions and N health checks, and one customer can have N predictions over time.</p>
 
   <h3>3.2 Table Structures and Field Types</h3>
   <table>
@@ -315,8 +327,9 @@
     <tr><td><code>contract_types</code></td><td>contract_type_id SMALLSERIAL</td><td>name UNIQUE</td><td class="n">3</td></tr>
     <tr><td><code>payment_methods</code></td><td>payment_method_id SMALLSERIAL</td><td>name UNIQUE, is_automatic BOOLEAN</td><td class="n">4</td></tr>
     <tr><td><code>internet_service_types</code></td><td>internet_service_id SMALLSERIAL</td><td>name UNIQUE</td><td class="n">3</td></tr>
-    <tr><td><code>model_runs</code></td><td>run_id SERIAL</td><td>metrics NUMERIC(6,4); hyperparameters, confusion_matrix, feature_importance JSONB; is_active</td><td class="n">3</td></tr>
+    <tr><td><code>model_runs</code></td><td>run_id SERIAL</td><td>metrics NUMERIC(6,4); hyperparameters, confusion_matrix, feature_importance, cv_scores, metrics_at_default JSONB; decision_threshold NUMERIC(4,3); training_reason; is_active</td><td class="n">6</td></tr>
     <tr><td><code>predictions</code></td><td>prediction_id BIGSERIAL</td><td>FK customer, FK run; probability NUMERIC(5,4) CHECK 0–1; risk_segment / data_split CHECK enums; UNIQUE(customer_id, run_id)</td><td class="n">7,043+</td></tr>
+    <tr><td><code>model_monitoring</code></td><td>check_id SERIAL</td><td>FK run (CASCADE), FK new_run (SET NULL); psi, reasons JSONB; max_psi, current_f1 NUMERIC; status / action CHECK enums</td><td class="n">1+</td></tr>
     <tr><td><code>customer_documents</code></td><td>customer_id PK</td><td>doc JSONB, GIN index (benchmark only)</td><td class="n">7,043</td></tr>
   </table>
   <p><b>Type choices.</b> Yes/No columns became <code>BOOLEAN</code> (1 byte) instead of text.
@@ -352,6 +365,7 @@
     <tr><td><code>ix_accounts_contract</code>, <code>ix_accounts_payment</code>, <code>ix_services_internet</code></td><td>Index the foreign keys, for filtered queries by contract, payment or internet type and for FK checks when a lookup row is deleted.</td></tr>
     <tr><td><code>ix_pred_run_prob (run_id, churn_probability DESC)</code></td><td>Serves the dashboard's main query, "highest-risk customers of the active run", as an index range scan.</td></tr>
     <tr><td><code>ix_pred_run_segment (run_id, risk_segment)</code></td><td>Segment filter and segment aggregates.</td></tr>
+    <tr><td><code>ix_monitoring_run (run_id, checked_at DESC)</code></td><td>Latest health checks of a model, newest first (Models tab, <code>GET /api/monitoring</code>).</td></tr>
     <tr><td><code>ux_model_runs_one_active</code> – partial UNIQUE index <code>WHERE is_active</code></td><td>Guarantees at most <b>one</b> active model at the database level.</td></tr>
     <tr><td><code>ix_customer_documents_gin</code> (GIN on JSONB)</td><td>Supports <code>@&gt;</code> containment queries in the document benchmark.</td></tr>
   </table>
@@ -380,11 +394,23 @@ LEFT JOIN churn_labels cl     ON cl.customer_id = c.customer_id;</pre>
   <h3>3.6 ML Output Tables</h3>
   <p><code>model_runs</code> records every training run: algorithm, hyper-parameters (JSONB),
   train/test sizes, five metrics, confusion matrix and feature importance (JSONB), the time spent
-  fetching data from the database, the training time, and the model file path. This gives a
-  queryable experiment history. <code>predictions</code> stores one row per customer and run, with
-  the probability, the 0.5-threshold decision, the risk segment (Low &lt; 0.30 ≤ Medium &lt; 0.60 ≤
-  High), and which split the customer was in (<code>train</code>, <code>test</code> or
-  <code>live</code>).</p>
+  fetching data from the database, the training time, and the model file path. Four columns were
+  added for model validation and operations: <code>cv_scores</code> (JSONB: mean, standard deviation
+  and per-fold values of each metric), <code>decision_threshold</code>, <code>metrics_at_default</code>
+  (test metrics at threshold 0.5, for comparison) and <code>training_reason</code> (initial, monitoring
+  or manual). They are added with <code>ALTER TABLE … ADD COLUMN IF NOT EXISTS</code>, so an existing
+  database can be upgraded in place. This gives a queryable experiment history.
+  <code>predictions</code> stores one row per customer and run, with the probability, the decision
+  at the run's tuned threshold, the risk segment (Low &lt; 0.30 ≤ Medium &lt; 0.60 ≤ High), and which
+  split the customer was in (<code>train</code>, <code>test</code>, <code>scoring</code> for
+  batch-scored new customers, or <code>live</code>).</p>
+  <p><code>model_monitoring</code> stores one row per health check of the active model: the number of
+  reference (training) customers and of customers added since training, the number of new outcomes,
+  the Population Stability Index per feature (JSONB), the F1-score on newly labelled customers, the
+  model's age, the status (<code>OK</code>, <code>WARNING</code> or <code>RETRAIN</code>, enforced by
+  a <code>CHECK</code>), the reasons, and the action taken (<code>none</code>, <code>retrained</code>
+  or <code>kept_champion</code>, with a nullable foreign key to the new run). It is indexed on
+  <code>(run_id, checked_at DESC)</code>.</p>
 
   <h3>3.7 Design Rationale</h3>
   <ul>
@@ -412,11 +438,12 @@ LEFT JOIN churn_labels cl     ON cl.customer_id = c.customer_id;</pre>
        contract_type, payment_method, paperless_billing, monthly_charges, total_charges,
        phone_service, multiple_lines, internet_service, online_security, online_backup,
        device_protection, tech_support, streaming_tv, streaming_movies, churned
-FROM v_customer_features
-WHERE churned IS NOT NULL;          -- only labelled customers are used for training</pre>
-  <p>The query returns 7,043 rows. PostgreSQL executes the 6-way join in about 12 ms
-  (<code>EXPLAIN ANALYZE</code>: hash joins). The whole fetch, including the connection and the
-  conversion to a DataFrame, took 75.6 ms and is logged in <code>model_runs.fetch_time_ms</code>.</p>
+FROM v_customer_features;
+-- rows with churned IS NULL (new customers without a known outcome) are only scored,
+-- the 7,043 labelled rows are used for training and testing</pre>
+  <p>PostgreSQL executes the 6-way join in about 12 ms (<code>EXPLAIN ANALYZE</code>: hash joins).
+  The whole fetch, including the connection and the conversion to a DataFrame, is logged in
+  <code>model_runs.fetch_time_ms</code>: 70–80 ms with a warm cache, about 0.5 s on a cold start.</p>
 
   <h3>4.2 Data Pre-processing</h3>
   <p><b>Cleaning (ETL and database level):</b> whitespace was trimmed. The 11 blank
@@ -449,26 +476,65 @@ WHERE churned IS NOT NULL;          -- only labelled customers are used for trai
   <h3>4.4 Training and Testing</h3>
   <p>The labelled data was split into <b>80 % training (5,634)</b> and <b>20 % test (1,409)</b>
   customers. The split is <i>stratified</i> by the target, so both sets keep the 26.5 % churn rate,
-  and it uses a fixed random seed (42) so that the results can be reproduced. Each model was fitted
-  on the training set only and evaluated on the unseen test set. The model with the highest test
-  F1-score becomes the <i>active</i> model.</p>
+  and it uses a fixed random seed (42) so that the results can be reproduced. The test set is used
+  only once, for the final evaluation. Every decision before that is made with cross-validation [18]
+  on the training set:</p>
+  <ol>
+    <li><b>5-fold stratified cross-validation.</b> The 5,634 training customers are split into five
+    folds with the same churn rate. Each model is trained five times on four folds and scored on the
+    fifth, so every customer is predicted once by a model that did not see it ("out-of-fold"). The
+    mean and standard deviation of each metric are stored in <code>model_runs.cv_scores</code>. A single
+    split can be lucky or unlucky; five folds show how stable a result is.</li>
+    <li><b>Model selection.</b> The model with the highest <i>mean CV F1</i> becomes the
+    <i>active</i> model, not the one with the best test score. This keeps the test set unbiased.</li>
+    <li><b>Decision-threshold tuning.</b> A classifier outputs a probability. The default rule
+    "churn if p ≥ 0.5" is not necessarily the best one. For every model, thresholds from 0.20 to 0.80
+    (step 0.01) were tried on the out-of-fold probabilities, and the one with the highest F1 was
+    stored in <code>model_runs.decision_threshold</code>. The API and the batch scoring use this value.</li>
+    <li><b>Final fit.</b> Each model is refitted on all 5,634 training customers and evaluated once
+    on the 1,409 test customers, both at its tuned threshold and at 0.5 (stored in
+    <code>metrics_at_default</code>).</li>
+  </ol>
+
+  <h4>Cross-validation results (training set, 5 folds)</h4>
+  <table>
+    <tr><th>Model</th><th class="n">CV F1 (mean ± std)</th><th>F1 per fold</th><th class="n">CV ROC-AUC</th><th class="n">Tuned threshold</th><th class="n">Test F1 @ 0.5</th><th class="n">Test F1 @ tuned</th></tr>
+    <tr><td>Logistic Regression</td><td class="n">0.629 ± 0.023</td><td>0.654 · 0.593 · 0.618 · 0.651 · 0.631</td><td class="n">0.846</td><td class="n">0.57</td><td class="n">0.614</td><td class="n">0.621</td></tr>
+    <tr class="best"><td>Random Forest ★</td><td class="n">0.634 ± 0.016</td><td>0.642 · 0.605 · 0.627 · 0.649 · 0.646</td><td class="n">0.847</td><td class="n">0.48</td><td class="n">0.629</td><td class="n">0.628</td></tr>
+    <tr><td>kNN (k = 25)</td><td class="n">0.576 ± 0.016</td><td>0.578 · 0.545 · 0.591 · 0.585 · 0.582</td><td class="n">0.816</td><td class="n">0.35</td><td class="n">0.545</td><td class="n">0.597</td></tr>
+  </table>
+  <p class="caption">Table – Cross-validation and threshold tuning. ★ = selected (highest mean CV F1).</p>
+  <p><b>What cross-validation shows.</b> Random Forest has the highest mean F1 and also the smallest
+  spread among the stronger models (± 0.016), so its lead is not an accident of one split. The gap to
+  Logistic Regression (0.634 vs. 0.629) is, however, smaller than one standard deviation: the two
+  models are practically equal in quality, and Logistic Regression would be a reasonable, more
+  interpretable alternative. The per-fold values range from 0.59 to 0.65, which means a single
+  80/20 split can move F1 by about ± 0.03.</p>
+  <p><b>What threshold tuning shows.</b> The effect depends on the model. kNN gained the most
+  (test F1 0.545 → 0.597): at 0.5 it was too cautious and missed almost half of the churners, while
+  0.35 raises its recall from 0.535 to 0.722. Logistic Regression gained a little (0.614 → 0.621).
+  For Random Forest the tuned threshold (0.48) is almost the default, and its test F1 stayed the same
+  (0.629 vs. 0.628): with <code>class_weight="balanced"</code> its probabilities are already centred
+  correctly. Threshold tuning is therefore not a guaranteed improvement, but it makes the cut-off a
+  measured, stored decision instead of an assumption.</p>
 
   <h3>4.5 Model Performance</h3>
   <table>
     <tr><th>Model</th><th class="n">Accuracy</th><th class="n">Precision</th><th class="n">Recall</th><th class="n">F1-score</th><th class="n">ROC-AUC</th><th class="n">Error rate</th><th class="n">Train time</th></tr>
-    <tr><td>Logistic Regression</td><td class="n">0.738</td><td class="n">0.504</td><td class="n">0.783</td><td class="n">0.614</td><td class="n">0.842</td><td class="n">0.262</td><td class="n">39 ms</td></tr>
-    <tr class="best"><td>Random Forest ★</td><td class="n">0.755</td><td class="n">0.526</td><td class="n">0.781</td><td class="n">0.629</td><td class="n">0.841</td><td class="n">0.245</td><td class="n">471 ms</td></tr>
-    <tr><td>kNN (k = 25)</td><td class="n">0.763</td><td class="n">0.556</td><td class="n">0.535</td><td class="n">0.545</td><td class="n">0.807</td><td class="n">0.237</td><td class="n">16 ms</td></tr>
+    <tr><td>Logistic Regression (t = 0.57)</td><td class="n">0.764</td><td class="n">0.541</td><td class="n">0.730</td><td class="n">0.621</td><td class="n">0.842</td><td class="n">0.236</td><td class="n">356 ms</td></tr>
+    <tr class="best"><td>Random Forest ★ (t = 0.48)</td><td class="n">0.750</td><td class="n">0.519</td><td class="n">0.794</td><td class="n">0.628</td><td class="n">0.841</td><td class="n">0.250</td><td class="n">5,678 ms</td></tr>
+    <tr><td>kNN, k = 25 (t = 0.35)</td><td class="n">0.741</td><td class="n">0.508</td><td class="n">0.722</td><td class="n">0.597</td><td class="n">0.807</td><td class="n">0.259</td><td class="n">660 ms</td></tr>
   </table>
-  <p class="caption">Table – Test-set metrics (n = 1,409, threshold 0.5). ★ = active model.</p>
+  <p class="caption">Table – Test-set metrics (n = 1,409) at each model's tuned threshold t. ★ = active model.
+  Train time includes the five cross-validation fits and the final fit.</p>
 
   <div class="two">
     <div>
-      <h4>Confusion matrix – Random Forest</h4>
+      <h4>Confusion matrix – Random Forest (t = 0.48)</h4>
       <table>
         <tr><th></th><th class="n">Predicted stay</th><th class="n">Predicted churn</th></tr>
-        <tr><th>Actual stay (1,035)</th><td class="n">TN = 772</td><td class="n">FP = 263</td></tr>
-        <tr><th>Actual churn (374)</th><td class="n">FN = 82</td><td class="n">TP = 292</td></tr>
+        <tr><th>Actual stay (1,035)</th><td class="n">TN = 760</td><td class="n">FP = 275</td></tr>
+        <tr><th>Actual churn (374)</th><td class="n">FN = 77</td><td class="n">TP = 297</td></tr>
       </table>
     </div>
     <div>
@@ -481,13 +547,13 @@ WHERE churned IS NOT NULL;          -- only labelled customers are used for trai
       </table>
     </div>
   </div>
-  <p><b>Interpretation.</b> kNN has the highest accuracy, but it misses almost half of the churners
-  (recall 0.535). This illustrates why accuracy is not the right criterion for imbalanced data.
-  Random Forest and Logistic Regression have nearly the same ROC-AUC (≈ 0.84). Random Forest gives
-  the best precision–recall balance (F1 0.629) and catches <b>78 % of churners</b>. Its cost is
-  false alarms: 263 loyal customers would receive a retention offer. In a churn campaign a missed
-  churner (lost revenue) usually costs more than an unnecessary offer, so this trade-off is
-  acceptable, and the threshold can be tuned. The segments are well calibrated. A "High" customer is
+  <p><b>Interpretation.</b> At the default threshold kNN had the highest accuracy (0.763) but missed
+  almost half of the churners (recall 0.535). This illustrates why accuracy is not the right criterion
+  for imbalanced data. Random Forest and Logistic Regression have nearly the same ROC-AUC (≈ 0.84).
+  Random Forest gives the best precision–recall balance and catches <b>79 % of churners</b> (297 of
+  374). Its cost is false alarms: 275 loyal customers would receive a retention offer. In a churn
+  campaign a missed churner (lost revenue) usually costs more than an unnecessary offer, so this
+  trade-off is acceptable. The segments are well calibrated. A "High" customer is
   ten times more likely to churn than a "Low" one, so the segment column stored in the database is
   directly actionable.</p>
   <p><b>Most important features</b> (Random Forest, mean impurity decrease): month-to-month contract
@@ -499,12 +565,14 @@ WHERE churned IS NOT NULL;          -- only labelled customers are used for trai
   <h3>4.6 Writing the Model Output Back to the Database</h3>
   <p>After evaluation, the training job writes the following in <b>one transaction</b>: it
   deactivates the previous active model, inserts one <code>model_runs</code> row per algorithm (with
-  metrics and JSONB details), and bulk-inserts a prediction for all 7,043 customers using the best
-  model (<code>execute_values</code>). If any step fails, nothing is committed, so the dashboard
+  metrics, cross-validation scores and threshold), and bulk-inserts a prediction for every customer
+  using the best model (<code>execute_values</code>): labelled customers are marked
+  <code>train</code> or <code>test</code>, customers without an outcome yet are marked
+  <code>scoring</code>. If any step fails, nothing is committed, so the dashboard
   never sees a half-written model.</p>
   <pre>INSERT INTO predictions (customer_id, run_id, churn_probability, predicted_churn,
                          risk_segment, data_split)
-VALUES ('7590-VHVEG', 2, 0.7126, true, 'High', 'train'), ... ;   -- 7,043 rows</pre>
+VALUES ('7590-VHVEG', 5, 0.7126, true, 'High', 'train'), ... ;   -- one row per customer</pre>
   <p>These results can be used directly from SQL by any other system:</p>
   <pre>SELECT customer_id, churn_probability, contract_type, tenure_months
 FROM v_latest_predictions
@@ -514,7 +582,8 @@ LIMIT 50;                -- retention call list for the CRM team</pre>
 
   <h3>4.7 Displaying the Results in the System</h3>
   <p>The web client reads everything through the API from PostgreSQL. Figures 3–6 show the four
-  screens.</p>
+  screens. (Figure 5 was taken with the first model version, run #2, which used the default threshold
+  of 0.5.)</p>
   <figure>
     <img src="img/ui_dashboard.png" alt="Dashboard">
     <figcaption>Figure 3 – Dashboard: KPIs, risk segments, confusion matrix, top features and the structure benchmark, all read from PostgreSQL.</figcaption>
@@ -535,7 +604,7 @@ LIMIT 50;                -- retention call list for the CRM team</pre>
           7045 | NEW-08BE2BAD |      2 |            0.8543 | High         | live</pre>
   <figure>
     <img src="img/ui_models.png" alt="Models">
-    <figcaption>Figure 6 – Model history from <code>model_runs</code> and the metric comparison chart (drawn with plain SVG).</figcaption>
+    <figcaption>Figure 6 – Models tab: training history from <code>model_runs</code> (runs #1–#3: first version with threshold 0.5; runs #4–#6: with cross-validation and tuned thresholds), the cross-validation table, and the metric comparison chart (plain SVG).</figcaption>
   </figure>
 
   <h3>4.8 Impact of the Data Structure</h3>
@@ -561,6 +630,76 @@ LIMIT 50;                -- retention call list for the CRM team</pre>
   in an online "customer profile" API. Bulk training is the dominant workload here, and the schema is
   stable and well-known, so the relational design is the better fit. JSONB remains useful for the
   variable parts (hyper-parameters, feature-importance lists).</p>
+
+  <h3>4.9 Model Monitoring and Scheduled Retraining</h3>
+  <p>A model is trained on a snapshot of the past. When customers, prices or products change, the
+  data the model sees in production starts to differ from the data it learned from (<i>data
+  drift</i>), and its accuracy can drop without anyone noticing [17]. The project therefore closes
+  the loop with two scripts that also work only through the database.</p>
+  <p><b>Health check (<code>ml/monitor.py</code>).</b> One SQL query returns every customer, a flag
+  that says whether the active run was trained on it (its <code>predictions</code> row has
+  <code>data_split</code> train or test), and a flag that says whether it was created after the run's
+  <code>trained_at</code>. The first group is the <i>reference</i> data, the second the <i>current</i>
+  data. Four checks follow:</p>
+  <table>
+    <tr><th style="width:22%">Check</th><th>Method</th><th style="width:30%">Rule</th></tr>
+    <tr><td>Data drift</td><td>Population Stability Index [16] per feature: tenure, monthly and total
+      charges (10 quantile bins of the reference data), contract, internet and payment type (one bin
+      per category), and the model's own score.
+      PSI = Σ (cur<sub>i</sub> − ref<sub>i</sub>) · ln(cur<sub>i</sub> / ref<sub>i</sub>).</td>
+      <td>PSI &lt; 0.10 stable · 0.10–0.25 WARNING · ≥ 0.25 RETRAIN (only with ≥ 100 new customers)</td></tr>
+    <tr><td>Performance</td><td>F1 at the stored threshold on new customers whose outcome is already
+      known (<code>churn_labels</code>).</td><td>RETRAIN if more than 0.05 below the training F1 (≥ 50 labels)</td></tr>
+    <tr><td>New labels</td><td>Number of new customers with an observed outcome.</td><td>RETRAIN if ≥ 10 % of the training data</td></tr>
+    <tr><td>Model age</td><td>Days since <code>trained_at</code>.</td><td>RETRAIN after 30 days</td></tr>
+  </table>
+  <p>The result (status, reasons and all PSI values) is inserted into <code>model_monitoring</code>,
+  so the model's health history can be queried with SQL and is shown in the Models tab (Figure 7).</p>
+  <p><b>Retraining job (<code>ml/retrain.py</code>).</b> The job runs the health check. If the status
+  is RETRAIN (or <code>--force</code> is given), it calls the same training function as
+  <code>ml/train.py</code>, so the new models are again trained only on data pulled from PostgreSQL,
+  now including the new labelled customers. The new best model (the <i>challenger</i>) does not
+  replace the active model (the <i>champion</i>) automatically. Both are scored on the test customers
+  that <i>neither</i> of them was trained on, and the challenger is promoted only if its F1 is at least
+  as high. Comparing on the whole new test split would favour the champion, which has already seen
+  most of those customers. Every challenger is stored in <code>model_runs</code> with
+  <code>training_reason = 'monitoring'</code> and its own model file (one file per run, so a kept
+  champion's file is never overwritten). The decision is written back to the monitoring row
+  (<code>action</code>, <code>new_run_id</code>).</p>
+  <p><b>Scheduling.</b> The job is an ordinary command, so the operating system's scheduler runs it,
+  for example every night at 03:00:</p>
+  <pre>schtasks /Create /SC DAILY /ST 03:00 /TN ChurnRetrain ^
+  /TR "\"C:\...\.venv\Scripts\python.exe\" \"C:\...\ml\retrain.py\""     # Windows
+0 3 * * *  cd /path/to/project &amp;&amp; .venv/bin/python ml/retrain.py              # Linux cron</pre>
+  <p>The same job can be started from the dashboard (<b>Run scheduled job</b>), which calls
+  <code>POST /api/retrain</code>. A lock prevents two jobs from running at the same time.</p>
+  <p><b>Demonstration.</b> The Telco dataset is a single snapshot, so drift was simulated with
+  <code>ml/simulate_new_data.py</code>. It inserted 800 new customers, re-sampled from the real ones
+  but mostly on month-to-month contracts with fibre internet and paying 15 % more (as after a price
+  increase). The real outcome was known for 409 of them. The new customers were batch-scored by the
+  active model (<code>data_split = 'scoring'</code>). The scheduled job then ran:</p>
+  <table>
+    <tr><th>Step</th><th>Result (logged in the database)</th></tr>
+    <tr><td>Check #1 (before the new data)</td><td>OK – 0 new customers since training</td></tr>
+    <tr><td>Check #2 (800 new customers)</td><td><b>RETRAIN</b> – PSI: monthly charges <b>1.136</b>, contract type 0.439,
+      model score 0.392, internet service 0.219, tenure 0.129, payment method 0.118, total charges 0.017.
+      F1 on the 409 new outcomes was 0.696, so the model still worked; the trigger was the shift in the data.</td></tr>
+    <tr><td>Retraining</td><td>7,846 customers fetched (7,452 labelled). Random Forest again had the best
+      CV F1 (0.643 ± 0.009, threshold 0.52).</td></tr>
+    <tr><td>Champion vs. challenger</td><td>On 1,208 test customers unseen by both models: old model F1 0.526,
+      new model F1 0.540 → <b>new model promoted</b> (<code>action = 'retrained'</code>)</td></tr>
+    <tr><td>Check #3 (after retraining)</td><td>OK – the new model's reference data now includes the new customers</td></tr>
+  </table>
+  <p>The simulated customers and the models trained on them were then removed with
+  <code>python ml/simulate_new_data.py --clear</code>, which re-activates the previous model. All
+  other results in this report come from the real data only.</p>
+  <figure>
+    <img src="img/ui_monitoring.png" alt="Model monitoring">
+    <figcaption>Figure 7 – Model monitoring in the Models tab during the drift demonstration: status of the latest check, PSI per feature (green &lt; 0.10, orange 0.10–0.25, red ≥ 0.25) and the check history from <code>model_monitoring</code>.</figcaption>
+  </figure>
+  <pre>-- health history of the models, straight from SQL
+SELECT check_id, run_id, current_rows, new_labels, max_psi, current_f1, status, action, new_run_id
+FROM model_monitoring ORDER BY checked_at DESC;</pre>
 </section>
 
 <!-- ======================= 5. IMPLEMENTATION ======================= -->
@@ -591,7 +730,10 @@ LIMIT 50;                -- retention call list for the CRM team</pre>
 ├── common/db.py                       shared connection helper
 ├── etl/load_data.py                   CSV → normalised tables (+ JSONB copy)
 ├── ml/features.py                     feature SQL + pre-processing pipeline
-├── ml/train.py                        train / evaluate / write back
+├── ml/train.py                        CV, threshold tuning, train / evaluate / write back
+├── ml/monitor.py                      health check: PSI drift, F1, model age
+├── ml/retrain.py                      scheduled job: check → retrain → champion/challenger
+├── ml/simulate_new_data.py            drift simulation for the demonstration (--clear)
 ├── ml/benchmark.py                    relational vs. document benchmark
 ├── api/app.py                         Flask REST API
 ├── frontend/index.html, style.css, app.js
@@ -623,15 +765,27 @@ python etl/load_data.py
   loaded 7043 customers into PostgreSQL in 1.32s</pre>
   <h4>Step 4 – Train the models and write the results back</h4>
   <pre>python ml/train.py
-  fetched 7043 labelled rows from PostgreSQL in 75.6 ms
-  LogisticRegression   acc=0.738 prec=0.504 rec=0.783 f1=0.614 auc=0.842 (39 ms)
-  RandomForest         acc=0.755 prec=0.526 rec=0.781 f1=0.629 auc=0.841 (471 ms)
-  kNN                  acc=0.763 prec=0.556 rec=0.535 f1=0.545 auc=0.807 (16 ms)
-  best model by F1: RandomForest
-  wrote 7043 predictions (run_id=2) back to PostgreSQL
+  fetched 7046 customers (7043 labelled) from PostgreSQL in 519.6 ms
+  LogisticRegression   CV F1=0.629±0.023  thr=0.57  test: acc=0.764 prec=0.541 rec=0.730 f1=0.621 auc=0.842
+  RandomForest         CV F1=0.634±0.016  thr=0.48  test: acc=0.750 prec=0.519 rec=0.794 f1=0.628 auc=0.841
+  kNN                  CV F1=0.576±0.016  thr=0.35  test: acc=0.741 prec=0.508 rec=0.722 f1=0.597 auc=0.807
+  best challenger by cross-validated F1: RandomForest
+  wrote 7046 predictions (run_id=5, threshold=0.48) back to PostgreSQL
 python ml/benchmark.py          # writes docs/benchmark.json</pre>
   <h4>Step 5 – Run the application</h4>
   <pre>python api/app.py               # open http://localhost:5000</pre>
+  <h4>Step 6 – Monitoring and scheduled retraining</h4>
+  <pre>python ml/monitor.py                         # one health check, logged in model_monitoring
+python ml/retrain.py                         # the scheduled job (retrains only if needed)
+python ml/retrain.py --force                 # retrain now
+schtasks /Create /SC DAILY /ST 03:00 /TN ChurnRetrain /TR "&lt;venv python&gt; &lt;project&gt;\ml\retrain.py"
+
+# optional drift demonstration
+python ml/simulate_new_data.py --n 800 --drift
+python ml/retrain.py
+python ml/simulate_new_data.py --clear       # remove simulated data, restore the previous model</pre>
+  <p>An existing database from an earlier version is upgraded by running <code>db/schema.sql</code>
+  again: every statement is idempotent (<code>IF NOT EXISTS</code>).</p>
 
   <h3>5.4 Configuration</h3>
   <table>
@@ -643,7 +797,8 @@ python ml/benchmark.py          # writes docs/benchmark.json</pre>
   <p>The PostgreSQL server uses its default settings (shared_buffers 128 MB, max_connections 100),
   UTF-8 encoding, the C locale and SCRAM-SHA-256 password authentication. Risk thresholds (0.30 /
   0.60) and model hyper-parameters are defined in <code>ml/features.py</code> and
-  <code>ml/train.py</code>.</p>
+  <code>ml/train.py</code>. The monitoring limits (PSI 0.10 / 0.25, minimum 100 new customers, F1
+  tolerance 0.05, 10 % new labels, 30 days) are constants at the top of <code>ml/monitor.py</code>.</p>
 
   <h3>5.5 API Reference</h3>
   <table>
@@ -656,6 +811,9 @@ python ml/benchmark.py          # writes docs/benchmark.json</pre>
     <tr><td>GET /api/lookups</td><td>Values for the form drop-downs</td><td>lookup tables</td></tr>
     <tr><td>POST /api/predict</td><td>Insert a new customer, score it, and store the prediction</td><td>INSERT ×4, SELECT view</td></tr>
     <tr><td>GET /api/benchmark</td><td>Structure benchmark results</td><td>docs/benchmark.json</td></tr>
+    <tr><td>GET /api/monitoring</td><td>Latest 20 health checks</td><td>model_monitoring ⋈ model_runs</td></tr>
+    <tr><td>POST /api/monitoring/check</td><td>Run a health check now and store it</td><td>v_customer_features, INSERT model_monitoring</td></tr>
+    <tr><td>POST /api/retrain</td><td>Run the scheduled job now (retrains only if the status is RETRAIN)</td><td>model_monitoring, model_runs, predictions</td></tr>
   </table>
 </section>
 
@@ -668,8 +826,12 @@ python ml/benchmark.py          # writes docs/benchmark.json</pre>
   model exchange data in both directions. The Telco churn dataset was imported into a constrained
   3NF schema. The model is trained only on data from a SQL view. Metrics and 7,043 predictions are
   persisted transactionally, and new customers are scored online with their predictions stored
-  immediately. The best model (Random Forest) identifies 78 % of churners with ROC-AUC 0.84, and its
-  risk segments separate customers sharply (56 % vs. 6 % actual churn). The benchmark showed that the
+  immediately. Models are compared with 5-fold cross-validation, and each model's decision threshold
+  is tuned on out-of-fold predictions. The best model (Random Forest, CV F1 0.634 ± 0.016) identifies
+  79 % of churners with ROC-AUC 0.84, and its risk segments separate customers sharply (56 % vs. 6 %
+  actual churn). A monitoring job checks the model for data drift and performance decay, records
+  every check in the database, and retrains the model on a schedule, replacing it only when the new
+  one is at least as good. The benchmark showed that the
   relational structure is faster and smaller for the analytical workload and makes no difference to
   model quality. This answers the research question in Section 1.4.</p>
 
@@ -685,6 +847,10 @@ python ml/benchmark.py          # writes docs/benchmark.json</pre>
     third-party libraries. Charts are drawn with SVG.</li>
     <li><b>Reproducible:</b> pinned versions, a fixed random seed, Docker or local setup, and
     scripted steps.</li>
+    <li><b>Sound evaluation:</b> model selection and threshold tuning use cross-validation only; the
+    test set is touched once.</li>
+    <li><b>Operable over time:</b> drift and performance are monitored, the history is stored in
+    <code>model_monitoring</code>, and retraining is scheduled with a champion/challenger safeguard.</li>
   </ul>
 
   <h3>6.3 Weaknesses and Limitations</h3>
@@ -692,22 +858,30 @@ python ml/benchmark.py          # writes docs/benchmark.json</pre>
     <li>The dataset is a single static snapshot with no time dimension, so the model predicts
     "who has churned" rather than "who will churn next month". Real systems need temporal
     features (usage trends, support tickets).</li>
-    <li>The precision of 0.53 means about half of the flagged customers would not have left. The
-    decision threshold was not optimised for business cost.</li>
-    <li>Hyper-parameters were chosen manually. No cross-validated search was performed.</li>
-    <li>Training is triggered manually. There is no scheduler, drift monitoring, or authentication
-    on the API, and Flask's development server is not meant for production.</li>
+    <li>The precision of 0.52 means about half of the flagged customers would not have left. The
+    threshold is tuned for F1, not for business cost.</li>
+    <li>Cross-validation is used for evaluation and model selection, but the hyper-parameters
+    themselves were chosen manually; no grid search was performed.</li>
+    <li>Drift was only demonstrated with simulated data, because the dataset has no time dimension.
+    The monitoring thresholds are common rules of thumb, not tuned values. In a real system the
+    outcome (churned or not) arrives weeks later, so the performance check lags behind.</li>
+    <li>If a challenger keeps losing to the champion, the job will retrain again at every run while
+    the drift persists. A cool-down period would avoid this.</li>
+    <li>There is no authentication on the API, and Flask's development server is not meant for
+    production.</li>
     <li>Everything runs on a single machine, so there is no high availability.</li>
   </ul>
 
   <h3>6.4 Suggestions for Improvement</h3>
   <ul>
-    <li>Use <code>GridSearchCV</code> / cross-validation, try gradient boosting (XGBoost/LightGBM),
-    and tune the threshold with a cost matrix (offer cost vs. customer lifetime value).</li>
+    <li>Use <code>GridSearchCV</code> on top of the existing cross-validation, try gradient boosting
+    (XGBoost/LightGBM), and tune the threshold with a cost matrix (offer cost vs. customer lifetime
+    value) instead of F1.</li>
     <li>Add explainability per prediction (e.g. SHAP values stored as JSONB in
     <code>predictions</code>).</li>
-    <li>Schedule retraining (cron / Airflow / <code>pg_cron</code>) and monitor drift by comparing new
-    feature distributions with the training data in SQL.</li>
+    <li>Move the schedule to a workflow tool (Airflow) or into the database (<code>pg_cron</code>),
+    send an alert (e-mail / chat) when a check returns WARNING or RETRAIN, and add a cool-down period
+    after an unsuccessful retraining.</li>
     <li>Add authentication, serve the API with Gunicorn/Waitress behind a reverse proxy, and add
     connection pooling (psycopg2 pool or PgBouncer).</li>
     <li>Move ML closer to the data with in-database options such as PostgresML or MADlib.</li>
@@ -752,6 +926,9 @@ python ml/benchmark.py          # writes docs/benchmark.json</pre>
   <p>[13] Pallets Projects, "Flask Documentation (3.1.x)." [Online]. Available: https://flask.palletsprojects.com/</p>
   <p>[14] F. Di Gregorio and D. Varrazzo, "Psycopg 2 Documentation." [Online]. Available: https://www.psycopg.org/docs/</p>
   <p>[15] Docker Inc., "postgres – Docker Official Image." [Online]. Available: https://hub.docker.com/_/postgres</p>
+  <p>[16] N. Siddiqi, <i>Credit Risk Scorecards: Developing and Implementing Intelligent Credit Scoring</i>. Hoboken, NJ, USA: Wiley, 2006.</p>
+  <p>[17] J. Gama, I. Žliobaitė, A. Bifet, M. Pechenizkiy, and A. Bouchachia, "A survey on concept drift adaptation," <i>ACM Computing Surveys</i>, vol. 46, no. 4, art. 44, pp. 1–37, 2014.</p>
+  <p>[18] R. Kohavi, "A study of cross-validation and bootstrap for accuracy estimation and model selection," in <i>Proc. 14th Int. Joint Conf. Artificial Intelligence (IJCAI)</i>, 1995, pp. 1137–1143.</p>
 </section>
 
 <!-- ======================= APPENDIX ======================= -->
@@ -764,6 +941,7 @@ python ml/benchmark.py          # writes docs/benchmark.json</pre>
     <tr><td>Demo video</td><td>To be submitted separately by 21 December 2026</td></tr>
     <tr><td>Architecture diagram files</td><td>docs/architecture.svg, docs/architecture.png, docs/er_diagram.svg, docs/er_diagram.png</td></tr>
     <tr><td>Database schema</td><td>db/schema.sql</td></tr>
+    <tr><td>Monitoring and retraining</td><td>ml/monitor.py, ml/retrain.py, ml/simulate_new_data.py</td></tr>
   </table>
   <h3>Sample queries for verification</h3>
   <pre>-- row counts per table
@@ -772,6 +950,13 @@ SELECT relname, n_live_tup FROM pg_stat_user_tables ORDER BY relname;
 -- compare all training runs
 SELECT run_id, algorithm, accuracy, precision_score, recall, f1_score, roc_auc, is_active
 FROM model_runs ORDER BY run_id;
+
+-- cross-validation and threshold of the active model
+SELECT run_id, algorithm, decision_threshold, cv_scores-&gt;'f1' AS cv_f1
+FROM model_runs WHERE is_active;
+
+-- model health history
+SELECT check_id, run_id, max_psi, current_f1, status, action FROM model_monitoring;
 
 -- churn rate by contract type (business insight from the database)
 SELECT ct.name, count(*), round(avg(cl.churned::int), 3) AS churn_rate

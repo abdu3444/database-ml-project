@@ -59,6 +59,8 @@
 <li><strong>Model F1:</strong> 0.640 with both</li>
 </ul>
 <p>Model quality was identical. The structure affects processing time and storage only. For bulk training reads, the normalised design was faster and three times smaller. Documents were better for reading a single entity by its key.</p>
+<h3>Step 6 — Cache the dashboard inside the database</h3>
+<p>The dashboard's summary queries join six tables and aggregate every prediction, yet their results change only when the data does. So I stored them as two materialized views, a cache that lives inside PostgreSQL. Statement-level triggers on the source tables mark the cache as stale, and the API calls a small refresh function before reading, which rebuilds the views only when they are stale. Reading the dashboard dropped from 16.9 ms to 0.24 ms (about 70 times faster), and it never shows old numbers, because the cache is invalidated in the same transaction as the write that changes the data. No Redis server needed.</p>
 <h3>Takeaways</h3>
 <ul>
 <li>Keep the features in a view, so training and serving use the same definition.</li>
@@ -66,6 +68,7 @@
 <li>Database constraints are a free data-quality check for ML.</li>
 <li>Choose models with cross-validation, and treat the decision threshold as a tuned, stored parameter instead of a constant.</li>
 <li>Log model health in the database too, so drift checks and retraining decisions become queryable history.</li>
+<li>A materialized view refreshed by triggers is a cache with built-in invalidation.</li>
 </ul>
 <p>Code, diagrams and setup instructions: <a href="https://github.com/abdu3444/database-ml-project">github.com/abdu3444/database-ml-project</a></p>
 

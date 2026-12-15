@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>From Table to Prediction and Back: Integrating PostgreSQL with a Machine-Learning Churn Model</title>
+<meta name="author" content="Abdurrahman Gözen">
+<meta name="description" content="A two-way pipeline between PostgreSQL and a scikit-learn churn classifier: train from SQL, write predictions back, and compare relational vs JSONB structures.">
+<style>body{max-width:760px;margin:40px auto;padding:0 20px;font-family:Georgia,serif;line-height:1.6;color:#222}img{max-width:100%}pre{background:#f4f4f4;padding:12px;overflow-x:auto}</style>
+</head>
+<body>
+<article>
+<h1>From Table to Prediction and Back: Integrating PostgreSQL with a Machine-Learning Churn Model</h1>
+<p><em>Abdurrahman Gözen · Advanced Database Systems term project</em></p>
+<p>Most machine-learning tutorials start with <code>pd.read_csv()</code>. Real companies don't keep their customers in CSV files, though. They keep them in databases. In this project I wanted the database to be part of the ML pipeline at both ends. The model reads its training data <strong>directly from PostgreSQL</strong>, and its predictions are <strong>written back to PostgreSQL</strong>, where any other application can use them.</p>
+<img src="https://raw.githubusercontent.com/abdu3444/database-ml-project/main/docs/architecture.png" alt="System architecture">
+<h3>The problem: who is about to leave?</h3>
+<p>Customer churn is when a customer cancels a subscription. Keeping a customer is much cheaper than finding a new one, so telecom companies want a list of customers at risk. I used the public <strong>Telco Customer Churn</strong> dataset (7,043 customers, 21 attributes, about 26.5% churners) from Kaggle/IBM.</p>
+<h3>Step 1 — Design the database, not just a table</h3>
+<p>Instead of loading the CSV as one wide table, I normalised it to <strong>3NF</strong>:</p>
+<ul>
+<li><strong>customers</strong> (demographics), <strong>accounts</strong> (contract and billing) and <strong>services</strong> (subscribed products), all 1:1 on customer_id</li>
+<li><strong>churn_labels</strong>, kept separate so that new, unlabeled customers can still be stored</li>
+<li>lookup tables for contract types, payment methods and internet types</li>
+<li><strong>model_runs</strong> and <strong>predictions</strong> for the ML output</li>
+</ul>
+<p>Values like "No internet service" became SQL NULL (not applicable) instead of a third text value. Foreign keys and CHECK constraints reject invalid data before it reaches the model.</p>
+<img src="https://raw.githubusercontent.com/abdu3444/database-ml-project/main/docs/er_diagram.png" alt="ER diagram">
+<p>A single view, <strong>v_customer_features</strong>, joins everything back into one row per customer. This view is the contract between the database and the model. Training and online scoring both use it, so the features cannot drift apart between the two.</p>
+<h3>Step 2 — Train from SQL</h3>
+<pre>with connection() as conn:
+    df = read_df(conn, "SELECT ... FROM v_customer_features WHERE churned IS NOT NULL")</pre>
+<p>Pre-processing is a scikit-learn ColumnTransformer (scaling plus one-hot encoding) inside a Pipeline. I compared three models on a stratified 80/20 split:</p>
+<pre>Model                Accuracy  Precision  Recall  F1     ROC-AUC
+Logistic Regression  0.738     0.504      0.783   0.614  0.842
+Random Forest        0.755     0.526      0.781   0.629  0.841   ← best F1
+kNN (k=25)           0.763     0.556      0.535   0.545  0.807</pre>
+<p>kNN has the best accuracy but misses almost half of the churners. On imbalanced data, F1 and recall matter more than accuracy.</p>
+<h3>Step 3 — Write the results back</h3>
+<p>The best model's probability for every customer goes into the predictions table, together with a risk segment (Low / Medium / High) and the run_id of the model that produced it, in one transaction. The segments work in practice: <strong>56%</strong> of "High"-risk test customers actually churned, compared with <strong>6%</strong> of "Low"-risk ones. A retention team can now get its call list with plain SQL:</p>
+<pre>SELECT customer_id, churn_probability FROM v_latest_predictions
+WHERE risk_segment = 'High' ORDER BY churn_probability DESC LIMIT 50;</pre>
+<h3>Step 4 — Show it</h3>
+<p>A Flask REST API and a dashboard built only with <strong>HTML, CSS and JavaScript</strong> (no frameworks, charts drawn in SVG) display the results. The "New prediction" form inserts a customer into the database, reads it back through the same view, scores it, and stores the prediction.</p>
+<img src="https://raw.githubusercontent.com/abdu3444/database-ml-project/main/report/img/ui_dashboard.png" alt="Dashboard">
+<h3>Does the data structure matter?</h3>
+<p>I also stored every customer as one JSONB document, the way MongoDB would, and benchmarked both structures:</p>
+<pre>                      Relational   JSONB document
+Extract all features  25 ms        36 ms
+Lookup one customer   0.75 ms      0.11 ms
+Storage               3.3 MB       10.1 MB
+Model F1              0.640        0.640</pre>
+<p>Model quality was identical. The structure affects processing time and storage only. For bulk training reads, the normalised design was faster and three times smaller. Documents were better for reading a single entity by its key.</p>
+<h3>Takeaways</h3>
+<ul>
+<li>Keep the features in a view, so training and serving use the same definition.</li>
+<li>Store predictions with the model version, so you get history and can audit each prediction.</li>
+<li>Database constraints are a free data-quality check for ML.</li>
+</ul>
+<p>Code, diagrams and setup instructions: <a href="https://github.com/abdu3444/database-ml-project">github.com/abdu3444/database-ml-project</a></p>
+
+</article>
+</body>
+</html>

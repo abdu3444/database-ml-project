@@ -95,4 +95,6 @@ SELECT run_id, algorithm, accuracy, precision_score, recall, f1_score, roc_auc, 
 FROM model_runs ORDER BY run_id;
 ```
 
+Medium article: https://medium.com/@abdurrahman.gzn3444/from-table-to-prediction-and-back-integrating-postgresql-with-a-machine-learning-churn-model-cb93106fecd3
+
 Dataset: *Telco Customer Churn*, IBM sample data, published on Kaggle by BlastChar.

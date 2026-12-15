@@ -97,4 +97,4 @@ for reading a single entity by its key.
 - Store predictions with the model version, so you get history and can audit each prediction.
 - Database constraints are a free data-quality check for ML.
 
-Code, diagrams and setup instructions: **GitHub → <repository link>**
+Code, diagrams and setup instructions: **GitHub → https://github.com/abdu3444/database-ml-project**

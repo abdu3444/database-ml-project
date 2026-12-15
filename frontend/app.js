@@ -255,7 +255,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("#drawer
 // ---------------------------------------------------------------- predict
 async function loadLookups() {
   const l = await api("/lookups");
-  const opts = (arr) => arr.map((v) => `<option>${esc(v)}</option>`).join("");
+  const opts = (arr) => arr.map((v) => `<option value="${esc(v)}">${esc(v)}</option>`).join("");
   $("#p-contract").innerHTML = opts(l.contract_types);
   $("#p-payment").innerHTML = opts(l.payment_methods);
   $("#p-internet").innerHTML = opts(l.internet_services);

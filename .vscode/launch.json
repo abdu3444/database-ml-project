@@ -1,0 +1,31 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Churn app (PostgreSQL + API + browser)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/api/app.py",
+      "cwd": "${workspaceFolder}",
+      "python": "${workspaceFolder}/.venv/Scripts/python.exe",
+      "console": "integratedTerminal",
+      "preLaunchTask": "Start PostgreSQL",
+      "justMyCode": true,
+      "serverReadyAction": {
+        "pattern": "Running on (http://[0-9.:]+)",
+        "uriFormat": "%s",
+        "action": "openExternally"
+      }
+    },
+    {
+      "name": "Train models (train.py)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/ml/train.py",
+      "cwd": "${workspaceFolder}",
+      "python": "${workspaceFolder}/.venv/Scripts/python.exe",
+      "console": "integratedTerminal",
+      "preLaunchTask": "Start PostgreSQL"
+    }
+  ]
+}

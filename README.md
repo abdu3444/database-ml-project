@@ -137,6 +137,8 @@ FROM model_runs ORDER BY run_id;
 SELECT check_id, run_id, current_rows, max_psi, current_f1, status, action FROM model_monitoring;
 ```
 
+Demo video: https://youtu.be/GbIqqkt5cEk
+
 Medium article: https://medium.com/@abdurrahman.gzn3444/from-table-to-prediction-and-back-integrating-postgresql-with-a-machine-learning-churn-model-cb93106fecd3
 
 Dataset: *Telco Customer Churn*, IBM sample data, published on Kaggle by BlastChar.
